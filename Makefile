@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
-.PHONY: help setup doctor build test rust-test fmt fmt-check lint clean android-editor
+.PHONY: help setup doctor build test rust-test fmt fmt-check lint clean android-editor release
 
 help:
 	@printf '%s\n' \
@@ -44,6 +44,9 @@ lint:
 
 android-editor:
 	./scripts/build-android-editor.sh
+
+release:
+	./scripts/release.sh
 
 clean:
 	cargo clean --manifest-path rust-host/Cargo.toml
