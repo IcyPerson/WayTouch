@@ -8,6 +8,7 @@ INSTALL_PARENT="$(dirname -- "$INSTALL_DIR")"
 STAGE=""
 BACKUP=""
 ROLLBACK=1
+NEW_INSTALL_ACTIVE=0
 INSTALL_ANDROID=1
 
 usage() {
@@ -60,7 +61,9 @@ BACKUP="$INSTALL_PARENT/.waytouch-backup.$$"
 cleanup() {
   local status=$?
   if [[ "$ROLLBACK" -eq 1 ]]; then
-    if [[ -e "$INSTALL_DIR" ]]; then
+    # Never remove the existing installation unless the staged replacement
+    # was successfully moved into place. A copy/staging failure must be safe.
+    if [[ "$NEW_INSTALL_ACTIVE" -eq 1 && -e "$INSTALL_DIR" ]]; then
       rm -rf -- "$INSTALL_DIR"
     fi
     if [[ -e "$BACKUP" ]]; then
@@ -89,6 +92,7 @@ if [[ -e "$INSTALL_DIR" ]]; then
 fi
 mv -- "$STAGE" "$INSTALL_DIR"
 STAGE=""
+NEW_INSTALL_ACTIVE=1
 
 echo "[2/4] Creating an isolated GUI Python environment"
 python3 -m venv "$INSTALL_DIR/.venv"
