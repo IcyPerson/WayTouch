@@ -189,7 +189,7 @@ PY
 NEXT_CODE=$((CURRENT_CODE + 1))
 
 printf '\nPlanned release\n'
-printf '  Repository:      %s\n' "$REPOSITORYi
+printf '  Repository:      %s\n' "$REPOSITORY
 printf '  Branch:          %s\n' "$BRANCH"
 printf '  Previous tag:    %s\n' "${LATEST_TAG:-none (first tagged release)}"
 printf '  New tag:         %s\n' "$TAG"
@@ -283,7 +283,7 @@ if [[ -z "$RUN_ID" ]]; then
 fi
 
 log "Watching Release workflow run $RUN_ID"
-if ! gh run watch "$RUN_ID" --repo "$REPOSTORY" --compact --exit-status; then
+if ! gh run watch "$RUN_ID" --repo "$REPOSITORY" --compact --exit-status; then
   printf '\nRelease workflow failed. Inspect logs: gh run view %s --repo %s --log-failed\n' "$RUN_ID" "$REPOSITORY" >&2
   exit 1
 fi
