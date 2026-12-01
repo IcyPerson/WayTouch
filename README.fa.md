@@ -157,6 +157,7 @@ make build
 | `make fmt-check` | بررسی فرمت Rust بدون تغییر فایل‌ها |
 | `make lint` | اجرای Clippy با خطا محسوب‌شدن هشدارها |
 | `make android-editor` | ساخت APK ویرایشگر اندروید با امضای Debug |
+| `make appimage` | ساخت AppImage مستقل Linux x86_64 پس از `make build` |
 | `make clean` | حذف خروجی‌های تولیدشدهٔ بیلد |
 
 خروجی‌های اصلی در این مسیرها قرار می‌گیرند:
