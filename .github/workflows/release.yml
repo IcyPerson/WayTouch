@@ -143,31 +143,14 @@ jobs:
       - name: Build self-contained Linux AppImage
         run: make appimage
 
-      - name: Assemble installable release bundle
+      - name: Assemble AppImage release assets
         env:
           ANDROID_ASSET_NAME: ${{ steps.android-signing.outputs.asset_name }}
           ANDROID_SIGNING_MODE: ${{ steps.android-signing.outputs.signing_mode }}
         run: |
           set -euo pipefail
-          stage="$RUNNER_TEMP/waytouch"
-          mkdir -p "$stage" dist
-
-          # Ship the exact tagged source tree and place the verified build
-          # outputs at the paths expected by the existing runtime scripts.
-          git archive --format=tar HEAD | tar -xf - -C "$stage"
-          install -D -m 0755 rust-host/target/release/waytouch-host \
-            "$stage/rust-host/target/release/waytouch-host"
-          install -D -m 0644 android-server/build/waytouch-server.jar \
-            "$stage/android-server/build/waytouch-server.jar"
-          install -D -m 0644 android-server/build/dex/classes.dex \
-            "$stage/android-server/build/dex/classes.dex"
-          install -D -m 0644 android-editor/build/waytouch-editor.apk \
-            "$stage/android-editor/build/waytouch-editor.apk"
-          install -D -m 0755 scripts/install-release.sh \
-            "$stage/scripts/install-release.sh"
-
-          tar -C "$RUNNER_TEMP" -czf dist/waytouch-linux-x86_64.tar.gz waytouch
-          install -m 0755 scripts/install-from-release.sh dist/install-waytouch.sh
+          mkdir -p dist
+          test -s dist/WayTouch-x86_64.AppImage
           install -m 0755 rust-host/target/release/waytouch-host dist/waytouch-host-linux-x86_64
           install -m 0644 android-server/build/dex/classes.dex dist/waytouch-server.dex
           install -m 0644 android-editor/build/waytouch-editor.apk "dist/$ANDROID_ASSET_NAME"
@@ -176,30 +159,27 @@ jobs:
             cd dist
             sha256sum \
               WayTouch-x86_64.AppImage \
-              waytouch-linux-x86_64.tar.gz \
-              install-waytouch.sh \
               waytouch-host-linux-x86_64 \
               waytouch-server.dex \
               "$ANDROID_ASSET_NAME" > SHA256SUMS
           )
 
           {
-            printf '## WayTouch %s\n\n' "$GITHUB_REF_NAME"
-            printf '%s\n' \
+            printf '## WayTouch %s\\n\\n' "$GITHUB_REF_NAME"
+            printf '%s\\n' \
               '- **Linux x86_64 AppImage:** `WayTouch-x86_64.AppImage` (self-contained desktop application)' \
-              '- Optional install bundle: `waytouch-linux-x86_64.tar.gz`' \
               '- Native host: `waytouch-host-linux-x86_64`' \
               '- Android service DEX: `waytouch-server.dex`' \
               "- Android editor: \`$ANDROID_ASSET_NAME\`" \
               '- SHA-256 checksums: `SHA256SUMS`'
-            printf '\n'
+            printf '\\n'
             if [[ "$ANDROID_SIGNING_MODE" == "release" ]]; then
-              printf '%s\n' 'The Android editor APK is signed with the configured release keystore.'
+              printf '%s\\n' 'The Android editor APK is signed with the configured release keystore.'
             else
-              printf '%s\n' '**Android APK signing:** debug key (testing / fresh installs). Configure the four `WAYTOUCH_RELEASE_*` repository secrets for stable, upgrade-safe release signing.'
+              printf '%s\\n' '**Android APK signing:** debug key (testing / fresh installs). Configure the four `WAYTOUCH_RELEASE_*` repository secrets for stable, upgrade-safe release signing.'
             fi
-            printf '\n'
-            printf '%s\n' 'The installer deploys WayTouch into `$HOME/.local/share/waytouch`, creates a desktop-menu entry, installs the Python GUI dependency in an isolated virtual environment, and installs the Android editor automatically when an ADB/Waydroid device is already connected.'
+            printf '\\n'
+            printf '%s\\n' 'The AppImage bundles the Qt desktop UI, Rust input host, Android service DEX and editor APK. It keeps editable profiles in `~/.config/waytouch/profiles` and state/token files in `~/.local/state/waytouch`. Waydroid and ADB remain system dependencies.'
           } > dist/RELEASE-NOTES.md
 
       - name: Upload release bundle as a workflow artifact
@@ -220,8 +200,6 @@ jobs:
           tag="$GITHUB_REF_NAME"
           assets=(
             dist/WayTouch-x86_64.AppImage
-            dist/waytouch-linux-x86_64.tar.gz
-            dist/install-waytouch.sh
             dist/waytouch-host-linux-x86_64
             dist/waytouch-server.dex
             "dist/$ANDROID_ASSET_NAME"
