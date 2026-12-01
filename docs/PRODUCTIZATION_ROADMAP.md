@@ -22,6 +22,8 @@ The supported deployment target remains Linux x86_64 + Waydroid. Compatibility w
 - [x] Separate touch, layout, cursor and mouse endpoints.
 - [x] Revision-guarded layout synchronization and atomic profile writes.
 - [x] Android editor/dashboard redesign with Persian and English dashboard strings.
+- [x] Desktop F2 mapping-suspension state, ordered incremental log parsing, and visible session guidance independent from F1 capture.
+- [x] Makefile build entry-point executable modes guarded by CI regression checks.
 - [x] Android diagnostic report that omits the session token and profile contents.
 - [x] Notification settings gate before enabling persistent editor controls.
 - [x] Cached Android input-device discovery on the high-frequency injection path.
