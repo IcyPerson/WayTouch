@@ -75,6 +75,27 @@ The profile defines the action buttons and their bindings. You can change them i
 
 Waydroid and ADB are required to install and run WayTouch. They are not needed for the normal local build and device-independent checks.
 
+## Install a published release
+
+The [Releases page](https://github.com/IcyPerson/WayTouch/releases) publishes a Linux x86_64 bundle, the Android service DEX, the Android editor APK, SHA-256 checksums, and a verified installer.
+
+Download and run the latest-release installer:
+
+```bash
+curl -fL https://github.com/IcyPerson/WayTouch/releases/latest/download/install-waytouch.sh -o install-waytouch.sh
+bash install-waytouch.sh
+```
+
+The installer verifies the bundle checksum, installs WayTouch under `~/.local/share/waytouch`, creates an isolated Python environment and desktop-menu entry, and installs the Android editor when a Waydroid/ADB device is already connected. It preserves the existing `profiles/` directory during upgrades. Use `bash install-waytouch.sh --no-android` to skip Android installation.
+
+After starting Waydroid, start the Android service with:
+
+```bash
+~/.local/share/waytouch/scripts/start-server.sh
+```
+
+The release APK is debug-signed until a persistent Android release keystore is configured in the repository's Actions secrets. Debug-signed APKs are suitable for fresh installs and testing; stable APK upgrades require the same release signing key for every version.
+
 ## Set up the build environment
 
 On CachyOS or Arch Linux, install the system packages:
