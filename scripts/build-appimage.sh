@@ -153,53 +153,9 @@ Keywords=Waydroid;Mouse;Controller;Input;Touch;
 DESKTOP
 install -m 0644 "$APPDIR/waytouch.desktop" "$APPDIR/usr/share/applications/waytouch.desktop"
 
-cat > "$APPDIR/AppRun" <<'APPRUN'
-#!/usr/bin/env bash
-set -euo pipefail
-
-APPDIR="${APPDIR:-$(cd -- "$(dirname -- "$0")" && pwd)}"
-APP_LIB="$APPDIR/usr/lib/waytouch/waytouch.dist"
-PROJECT="$APPDIR/usr/share/waytouch"
-
-[[ -x "$APP_LIB/waytouch.bin" ]] || {
-  echo "WayTouch AppImage payload is incomplete: $APP_LIB/waytouch.bin is missing." >&2
-  exit 127
-}
-
-CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
-STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
-PROFILE_HOME="$CONFIG_HOME/waytouch/profiles"
-STATE_DIR="$STATE_HOME/waytouch"
-mkdir -p "$PROFILE_HOME" "$STATE_DIR"
-
-# AppImages are read-only. Keep editable profiles and generated Android layout
-# state in the user's config/state directories, never inside the mounted image.
-if [[ ! -e "$PROFILE_HOME/default.json" ]]; then
-  install -m 0644 "$PROJECT/profiles/default.json" "$PROFILE_HOME/default.json"
-fi
-
-export WAYTOUCH_ROOT="$PROJECT"
-export WAYTOUCH_PROFILE_DIR="$PROFILE_HOME"
-export WAYTOUCH_LOCAL_LAYOUT_FILE="$STATE_DIR/default-layout.json"
-
-# Prefer the Qt libraries, platform plugins and QML imports shipped by Nuitka.
-if [[ -d "$APP_LIB/PySide6/Qt/plugins" ]]; then
-  export QT_PLUGIN_PATH="$APP_LIB/PySide6/Qt/plugins"
-  export QT_QPA_PLATFORM_PLUGIN_PATH="$APP_LIB/PySide6/Qt/plugins/platforms"
-fi
-if [[ -d "$APP_LIB/PySide6/Qt/qml" ]]; then
-  export QML_IMPORT_PATH="$APP_LIB/PySide6/Qt/qml"
-  export QML2_IMPORT_PATH="$APP_LIB/PySide6/Qt/qml"
-fi
-export LD_LIBRARY_PATH="$APP_LIB:$APP_LIB/PySide6/Qt/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-
-if [[ "${WAYTOUCH_SMOKE_TEST:-0}" == 1 ]]; then
-  export QT_QPA_PLATFORM=offscreen
-fi
-
-exec "$APP_LIB/waytouch.bin" "$@"
-APPRUN
-chmod 0755 "$APPDIR/AppRun"
+install -m 0755 "$ROOT/AppImage/AppRun" "$APPDIR/AppRun"
+install -m 0644 "$ROOT/AppImage/waytouch.desktop" "$APPDIR/waytouch.desktop"
+install -m 0644 "$ROOT/AppImage/waytouch.desktop" "$APPDIR/usr/share/applications/waytouch.desktop"
 
 log "Checking standalone Qt Quick startup before packing"
 SMOKE_HOME="$BUILD_DIR/smoke-home"
