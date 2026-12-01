@@ -8,11 +8,15 @@ REMOTE_LOG="/data/local/tmp/waytouch.log"
 REMOTE_LAYOUT="/data/local/tmp/waytouch-layout.json"
 REMOTE_TOKEN_DIR="/data/local/tmp/waytouch-private"
 REMOTE_TOKEN="$REMOTE_TOKEN_DIR/waytouch-ipc.token"
-LOCAL_LAYOUT="$ROOT/android-server/build/default-layout.json"
+PROFILE_DIR="${WAYTOUCH_PROFILE_DIR:-$ROOT/profiles}"
+PROFILE_FILE="$PROFILE_DIR/default.json"
+LOCAL_LAYOUT="${WAYTOUCH_LOCAL_LAYOUT_FILE:-$ROOT/android-server/build/default-layout.json}"
 STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
 LOCAL_TOKEN="$STATE_HOME/waytouch/ipc-token"
 
-[[ -f "$DEX" ]] || { echo "Build first: ./scripts/build.sh" >&2; exit 1; }
+[[ -f "$DEX" ]] || { echo "Android server DEX is missing: $DEX" >&2; exit 1; }
+[[ -f "$PROFILE_FILE" ]] || { echo "Default profile is missing: $PROFILE_FILE" >&2; exit 1; }
+mkdir -p "$(dirname "$LOCAL_LAYOUT")"
 command -v adb >/dev/null || { echo "adb is not installed" >&2; exit 1; }
 command -v openssl >/dev/null || { echo "openssl is required to generate a session token" >&2; exit 1; }
 command -v python3 >/dev/null || { echo "python3 is required for layout migration" >&2; exit 1; }
@@ -45,7 +49,7 @@ adb push "$DEX" "$REMOTE_DEX" >/dev/null
 # Prepare the profile-derived default layout on every startup. If the existing
 # Android file is corrupt, the server backs it up and the authenticated SEED
 # request below restores this validated default without overwriting healthy edits.
-python3 - "$ROOT/profiles/default.json" "$LOCAL_LAYOUT" <<'PYLAYOUT'
+python3 - "$PROFILE_FILE" "$LOCAL_LAYOUT" <<'PYLAYOUT'
 import json
 import sys
 with open(sys.argv[1], encoding="utf-8") as source:
@@ -210,7 +214,7 @@ echo "WTCH_MOUSE_HEALTH_OK port=27186 ack=true"
 # Upgrade old position-only Android layouts in place. The Android coordinates
 # remain authoritative; binding metadata is joined by stable action name from
 # the validated Linux profile. Never replace a custom/unmatched action silently.
-python3 - "$ROOT/profiles/default.json" "$LOCAL_LAYOUT" "$LOCAL_TOKEN" <<'PY'
+python3 - "$PROFILE_FILE" "$LOCAL_LAYOUT" "$LOCAL_TOKEN" <<'PY'
 import json
 import socket
 import sys
