@@ -16,9 +16,12 @@ PROFILE_HOME="$CONFIG_HOME/waytouch/profiles"
 STATE_DIR="$STATE_HOME/waytouch"
 mkdir -p "$PROFILE_HOME" "$STATE_DIR"
 
-if [[ ! -e "$PROFILE_HOME/default.json" ]]; then
-  install -m 0644 "$PROJECT/profiles/default.json" "$PROFILE_HOME/default.json"
-fi
+# Seed every shipped profile on first launch, without overwriting user edits.
+for source_profile in "$PROJECT"/profiles/*.json; do
+  [[ -f "$source_profile" ]] || continue
+  destination_profile="$PROFILE_HOME/$(basename "$source_profile")"
+  [[ -e "$destination_profile" ]] || install -m 0644 "$source_profile" "$destination_profile"
+done
 
 export WAYTOUCH_ROOT="$PROJECT"
 export WAYTOUCH_PROFILE_DIR="$PROFILE_HOME"
