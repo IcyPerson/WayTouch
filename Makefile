@@ -55,4 +55,4 @@ release:
 
 clean:
 	cargo clean --manifest-path rust-host/Cargo.toml
-	rm -rf android-server/build android-server/build-dex android-editor/build
+	rm -rf android-server/build android-server/build-dex android-editor/build build/appimage dist
