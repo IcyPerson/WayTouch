@@ -157,7 +157,10 @@ assert "serviceDestroyed = true" in service_source
 assert "while (true)" in layout_server
 assert 'if (line == "PING")' in layout_server
 assert 'writeReply(output, "PONG")' in layout_server
-assert "client.soTimeout = 5000" in layout_server
+# The idle timeout must stay strictly above the Rust client's 5 s keepalive
+# interval (LayoutStream::request), otherwise every idle period predictably
+# ends with the server dropping the connection right before the PING lands.
+assert "client.soTimeout = 15000" in layout_server
 assert "var consumed = 0" in service_source
 assert "consumed > maxBytes" in service_source
 protocol = (ROOT / "android-server/src/main/kotlin/com/waytouch/Protocol.kt").read_text()
