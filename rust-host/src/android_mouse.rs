@@ -360,6 +360,23 @@ impl AndroidMouse {
 
                     if stream.is_none() {
                         if Instant::now() < retry_after {
+                            // The transport is down and the retry window has not
+                            // elapsed. Park the frame that woke the worker instead of
+                            // dropping it — it may be a lone lossless button transition
+                            // — and let the timer, not further input, drive the
+                            // reconnect attempt.
+                            pending_frame = Some(frame);
+                            let wait = retry_after
+                                .saturating_duration_since(Instant::now())
+                                .min(Duration::from_millis(100));
+                            match receiver.recv_timeout(wait) {
+                                Ok(early) => {
+                                    last_buttons = early.buttons;
+                                    pending_frame = Some(early);
+                                }
+                                Err(RecvTimeoutError::Timeout) => {}
+                                Err(RecvTimeoutError::Disconnected) => break,
+                            }
                             continue;
                         }
 
