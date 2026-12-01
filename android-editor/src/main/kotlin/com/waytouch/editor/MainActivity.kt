@@ -73,10 +73,13 @@ class MainActivity : Activity() {
             setPadding(dp(20), dp(24), dp(20), dp(18))
             layoutDirection = View.LAYOUT_DIRECTION_LOCALE
         }
-        scroll.addView(page, ScrollView.LayoutParams(
-            ScrollView.LayoutParams.MATCH_PARENT,
-            ScrollView.LayoutParams.WRAP_CONTENT
-        ))
+        scroll.addView(
+            page,
+            android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
 
         val brand = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
