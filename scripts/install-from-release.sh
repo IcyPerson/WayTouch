@@ -41,4 +41,4 @@ tar -xzf "$TEMP_DIR/$BUNDLE_NAME" -C "$TEMP_DIR"
   echo "The downloaded release archive does not contain its installer." >&2
   exit 1
 }
-exec "$TEMP_DIR/waytouch/scripts/install-release.sh" "$@"
+"$TEMP_DIR/waytouch/scripts/install-release.sh" "$@"
