@@ -75,6 +75,27 @@ WayTouch امکان کنترل برنامه‌ها و بازی‌های اندر
 
 برای نصب و اجرای WayTouch به Waydroid و ADB نیاز دارید؛ اما ساخت محلی پروژه و آزمون‌های مستقل از دستگاه به اتصال اندروید احتیاج ندارند.
 
+## نصب نسخهٔ منتشرشده
+
+در صفحهٔ [Releases](https://github.com/IcyPerson/WayTouch/releases) بستهٔ نصب Linux x86_64، فایل DEX سرویس اندروید، APK ویرایشگر، checksumها و نصب‌کنندهٔ خودکار قرار می‌گیرند.
+
+برای دانلود و نصب آخرین نسخه:
+
+```bash
+curl -fL https://github.com/IcyPerson/WayTouch/releases/latest/download/install-waytouch.sh -o install-waytouch.sh
+bash install-waytouch.sh
+```
+
+نصب‌کننده ابتدا SHA-256 بسته را بررسی می‌کند، سپس WayTouch را در مسیر `~/.local/share/waytouch` نصب می‌کند، محیط Python مجزا و میان‌بر منوی برنامه‌ها را می‌سازد و اگر دستگاه Waydroid/ADB متصل باشد ویرایشگر اندروید را نیز نصب می‌کند. پوشهٔ `profiles/` هنگام ارتقا حفظ می‌شود. برای ردکردن نصب Android از `bash install-waytouch.sh --no-android` استفاده کنید.
+
+پس از روشن‌کردن Waydroid، سرویس Android را اجرا کنید:
+
+```bash
+~/.local/share/waytouch/scripts/start-server.sh
+```
+
+تا زمانی که کلید پایدار امضای Android در Secrets مخزن تنظیم نشده باشد، APK انتشار با کلید Debug امضا می‌شود؛ این نسخه برای نصب تازه و آزمایش مناسب است. برای ارتقای بدون حذف برنامه، همهٔ نسخه‌ها باید با همان کلید Release امضا شوند.
+
 ## آماده‌سازی محیط توسعه
 
 در CachyOS یا Arch Linux بسته‌های پایه را نصب کنید:
