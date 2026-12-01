@@ -168,7 +168,6 @@ jobs:
 
           tar -C "$RUNNER_TEMP" -czf dist/waytouch-linux-x86_64.tar.gz waytouch
           install -m 0755 scripts/install-from-release.sh dist/install-waytouch.sh
-          install -m 0755 dist/WayTouch-x86_64.AppImage dist/WayTouch-x86_64.AppImage
           install -m 0755 rust-host/target/release/waytouch-host dist/waytouch-host-linux-x86_64
           install -m 0644 android-server/build/dex/classes.dex dist/waytouch-server.dex
           install -m 0644 android-editor/build/waytouch-editor.apk "dist/$ANDROID_ASSET_NAME"
