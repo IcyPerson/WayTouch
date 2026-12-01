@@ -115,7 +115,9 @@ PYTHON_DIST="${DIST_DIRS[0]}"
 mapfile -t BINARIES < <(find "$PYTHON_DIST" -maxdepth 1 -type f -name '*.bin' -perm -u+x -print)
 [[ "${#BINARIES[@]}" -eq 1 ]] || fail "Expected one standalone .bin executable in $PYTHON_DIST; found ${#BINARIES[@]}."
 MAIN_BINARY="${BINARIES[0]}"
-ln -sf "$(basename "$MAIN_BINARY")" "$PYTHON_DIST/waytouch.bin"
+if [[ "$(basename "$MAIN_BINARY")" != "waytouch.bin" ]]; then
+  ln -sfn "$(basename "$MAIN_BINARY")" "$PYTHON_DIST/waytouch.bin"
+fi
 
 log "Assembling relocatable AppDir"
 PROJECT="$APPDIR/usr/share/waytouch"
