@@ -995,10 +995,9 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
     }
 
     private fun editMovementKeys() {
-        // Must match the server's reserved set (LayoutConfigServer): F1, F2 and
-        // F3 are controller hotkeys, and offering them here made the server
-        // reject the whole SET after the user picked one.
-        val reservedSystemKeys = setOf(1, 29, 56, 59, 60, 61, 97, 100)
+        // Must match the server's reserved set: F1 capture, F2 camera Aim and
+        // Ctrl/Alt/Esc emergency keys. F3 is available as a normal game binding.
+        val reservedSystemKeys = setOf(1, 29, 56, 59, 60, 97, 100)
         val currentCodes = listOf(layout.upKey, layout.leftKey, layout.downKey, layout.rightKey)
         val actionCodes = layout.buttons.filter { it.source == "key" }.map { it.code }.toSet()
         val options = (

@@ -1,11 +1,5 @@
 #!/usr/bin/env python3
-"""Regression test: the GUI must track F1 capture and F2 mapping-suspend state.
-
-The Rust controller prints ``MOUSE_CAPTURE`` / ``MOUSE_BUTTON_MAPPING`` state
-lines when the F1/F2 hotkeys are used. The session panel must follow them in
-order, keep the suspended flag across an F1 release (the host preserves the F2
-preference), and reset it when the controller exits.
-"""
+"""Regression test: F1 owns mouse capture and F2 toggles camera Aim lock."""
 
 from __future__ import annotations
 
@@ -41,70 +35,65 @@ def check(condition: bool, message: str) -> None:
     if not condition:
         print(f"FAIL: {message}")
         print(f"  controllerState={backend.controllerState!r}")
-        print(f"  mouseMappingSuspended={backend.mouseMappingSuspended!r}")
+        print(f"  cameraLocked={backend.cameraLocked!r}")
         sys.exit(1)
 
 
-# Startup: capture is opt-in via F1, mapping starts enabled.
 feed(
     "Connected to Android WTCH v2\n"
     "ANDROID_MOUSE_CONNECTED address=127.0.0.1:27186\n"
 )
-check(backend.controllerState == "Stopped", "banner must not imply capture")
-check(backend.mouseMappingSuspended is False, "mapping starts enabled")
+check(backend.controllerState == "Stopped", "startup must not imply capture")
+check(backend.cameraLocked is False, "camera lock starts inactive")
 
-# F1 captures the mouse.
+# F1 captures; F2 locks and unlocks Aim without changing capture ownership.
 feed("MOUSE_CAPTURE state=active source=F1\n")
 check(backend.controllerState == "Capturing", "F1 must surface Capturing")
-
-# F2 suspends mouse-button mapping while capture stays active.
-feed("MOUSE_BUTTON_MAPPING state=disabled source=F2\n")
+feed("AIM_LOCK state=locked source=F2\n")
 check(backend.controllerState == "Capturing", "F2 must not change capture state")
-check(backend.mouseMappingSuspended is True, "F2 must surface suspension")
-check("Press F2 again to resume" in backend.statusMessage, "suspension guidance must be visible")
+check(backend.cameraLocked is True, "F2 must surface camera lock")
+check("Press F2 again to unlock" in backend.statusMessage, "unlock guidance must be visible")
 
-# Releasing capture with F1 keeps the F2 preference (host-side rule).
-feed("MOUSE_CAPTURE state=inactive source=F1\n")
-check(backend.controllerState == "Connected", "F1 release must surface Connected")
-check(backend.mouseMappingSuspended is True, "F1 release must keep suspension")
+feed("AIM_LOCK state=unlocked source=F2\n")
+check(backend.cameraLocked is False, "second F2 press must unlock Aim")
+check(backend.controllerState == "Capturing", "Aim unlock must not release capture")
 
-# Recapturing keeps the suspended flag; F2 resumes mapping.
-feed("MOUSE_CAPTURE state=active source=F1\n")
-check(backend.mouseMappingSuspended is True, "recapture must keep suspension")
-feed("MOUSE_BUTTON_MAPPING state=enabled source=F2\n")
-check(backend.mouseMappingSuspended is False, "F2 must resume mapping")
+# Split state lines are buffered until their newline arrives.
+feed("AIM_LOCK state=locked")
+check(backend.cameraLocked is False, "partial Aim record must not be applied")
+feed(" source=F2\n")
+check(backend.cameraLocked is True, "split F2 record must be reconstructed")
 
-# A state record split across separate QProcess reads must not be lost or
-# applied early; only the completed line changes the visible state.
-feed("MOUSE_BUTTON_MAPPING state=dis")
-check(backend.mouseMappingSuspended is False, "partial F2 record must not be applied")
-feed("abled source=F2\n")
-check(backend.mouseMappingSuspended is True, "split F2 record must be reconstructed")
-feed("MOUSE_BUTTON_MAPPING state=enabled source=F2\n")
-check(backend.mouseMappingSuspended is False, "split F2 test must restore mapping")
-
-# A rapid F1 release + F2 suspend pair inside one chunk applies in order.
+# Releasing F1 ends camera lock too.
 feed(
+    "AIM_LOCK state=unlocked source=F1 reason=mouse_capture_released\n"
     "MOUSE_CAPTURE state=inactive source=F1\n"
-    "MOUSE_BUTTON_MAPPING state=disabled source=F2\n"
 )
-check(backend.controllerState == "Connected", "ordered chunk: capture released")
-check(backend.mouseMappingSuspended is True, "ordered chunk: mapping suspended")
+check(backend.controllerState == "Connected", "F1 release must surface Connected")
+check(backend.cameraLocked is False, "F1 release must clear camera lock")
 
-# Link interruption and recovery keep working.
+feed("MOUSE_CAPTURE state=active source=F1\n")
+feed("HOTKEY_F2_IGNORED reason=mouse_capture_inactive\n")
+check(backend.controllerState == "Capturing", "recapture must surface Capturing")
+check(backend.cameraLocked is False, "ignored F2 must not change camera lock")
+
+feed(
+    "AIM_LOCK state=locked source=F2\n"
+    "AIM_LOCK state=unlocked source=F2\n"
+)
+check(backend.cameraLocked is False, "ordered lock/unlock pair must end unlocked")
+
 feed("CONTROL_SESSION_INTERRUPTED reason=touch_transport\n")
 check(backend.controllerState == "Reconnecting", "interruption must surface Reconnecting")
 feed("Connected to Android WTCH v2\n")
 check(backend.controllerState == "Connected", "recovery must surface Connected")
 
-# Controller exit resets the suspended flag for the next session.
 backend._controller_finished(0, QProcess.ExitStatus.NormalExit)
 check(backend.controllerState == "Stopped", "exit must surface Stopped")
-check(backend.mouseMappingSuspended is False, "exit must reset suspension")
+check(backend.cameraLocked is False, "exit must reset camera lock")
 
-# Unrelated log noise must not corrupt the state.
 feed("TOUCH_STATS count=42 tcp_dropped=3\nWAYTOUCH version=2\n")
 check(backend.controllerState == "Stopped", "noise must not change state")
-check(backend.mouseMappingSuspended is False, "noise must not change suspension")
+check(backend.cameraLocked is False, "noise must not change camera lock")
 
 print("controller-state regression checks passed")

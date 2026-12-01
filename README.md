@@ -55,8 +55,8 @@ The host handles physical input and mapping. The Android service injects touch a
 |---|---|
 | `W`, `A`, `S`, `D` | Move the virtual joystick |
 | `F1` | Capture or release the physical mouse |
-| `F2` | Enable or disable mouse-button-to-touch mapping |
-| `F3` | Toggle camera Aim while mouse capture is active |
+| `F2` | Lock or unlock camera Aim while mouse capture is active |
+| `F3` | No WayTouch hotkey action; available as a normal key binding |
 | `Ctrl` + `Alt` + `Esc` | Stop the controller and release captured input |
 
 The profile defines the action buttons and their bindings. You can change them in the desktop app or Android editor.

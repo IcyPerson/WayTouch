@@ -203,8 +203,8 @@ internal object LayoutConfigServer {
             .put("center", JSONArray().put(x).put(y))
             .put("radius", radius)
         val movementCodes = HashSet<Int>()
-        // Reserve F1 capture, F2 mouse mapping, F3 camera aim and the Ctrl/Alt/Esc emergency chord.
-        val reservedKeys = setOf(1, 29, 56, 59, 60, 61, 97, 100)
+        // Reserve F1 capture, F2 camera Aim and the Ctrl/Alt/Esc emergency chord.
+        val reservedKeys = setOf(1, 29, 56, 59, 60, 97, 100)
         if (movement.has("keys")) {
             val keys = movement.getJSONObject("keys")
             require(keys.length() == 4 && listOf("up", "left", "down", "right").all(keys::has)) {
@@ -214,7 +214,7 @@ internal object LayoutConfigServer {
             for (name in listOf("up", "left", "down", "right")) {
                 val code = keys.getInt(name)
                 require(code in 0..767 && !reservedKeys.contains(code) && movementCodes.add(code)) {
-                    "movement keys must be unique and cannot use Ctrl, Alt, Escape or reserved F1/F2/F3"
+                    "movement keys must be unique and cannot use Ctrl, Alt, Escape or reserved F1/F2"
                 }
                 cleanKeys.put(name, code)
             }

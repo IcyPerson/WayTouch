@@ -382,9 +382,9 @@ ApplicationWindow {
                 }
 
                 Rectangle {
-                    id: mappingSuspendedBanner
-                    objectName: "mappingSuspendedBanner"
-                    visible: wayTouchApi.mouseMappingSuspended
+                    id: cameraLockedBanner
+                    objectName: "cameraLockedBanner"
+                    visible: wayTouchApi.cameraLocked
                     Layout.fillWidth: true
                     Layout.preferredHeight: visible ? 46 : 0
                     radius: 11
@@ -400,14 +400,14 @@ ApplicationWindow {
 
                         StatusDot { dotColor: "#e9ae58" }
                         Label {
-                            text: "MAPPING SUSPENDED"
+                            text: "AIM LOCKED"
                             color: "#f0c27e"
                             font.pixelSize: 10
                             font.weight: Font.Bold
                             font.letterSpacing: 1.0
                         }
                         Label {
-                            text: "Mouse-button mapping is paused. Press F2 again to resume. F1 capture is independent."
+                            text: "Camera Aim is locked. Press F2 again to unlock. F1 releases mouse capture."
                             color: "#e1cba9"
                             font.pixelSize: 11
                             wrapMode: Text.WordWrap
@@ -559,7 +559,7 @@ ApplicationWindow {
                                             color: "#eaf3f8"; font.pixelSize: 17; font.weight: Font.DemiBold
                                         }
                                         Label {
-                                            text: "Camera lock: F3 only · Mouse mapping: F2"
+                                            text: "Camera lock: F2 · Mouse-button mapping: always enabled"
                                             color: "#8299ad"; font.pixelSize: 10
                                         }
                                     }
@@ -625,7 +625,7 @@ ApplicationWindow {
                                             spacing: 3
                                             Label { text: "Mobile shooter"; color: "#f2f7fb"; font.pixelSize: 14; font.weight: Font.DemiBold }
                                             Label {
-                                                text: "Press F3 while the controller runs to lock/unlock Aim. F2 independently toggles mouse-button touch mapping."
+                                                text: "Press F2 while mouse capture is active to lock/unlock camera Aim. Mouse-button-to-touch mapping stays enabled."
                                                 color: "#9bb0c3"; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true
                                             }
                                         }
@@ -662,7 +662,7 @@ ApplicationWindow {
                                         color: "#80d8bd"; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true
                                     }
                                     Label {
-                                        text: "Start the key mapper with the host mouse still free. F1 switches mouse capture to Android (Android cursor shown); press F1 again to restore host input. F2 toggles mouse-button mapping only; F3 controls camera aim."
+                                        text: "Start with the host mouse free. F1 captures/releases mouse input; F2 locks/unlocks camera Aim while captured. Mouse-button mappings stay enabled. F3 has no WayTouch hotkey action."
                                         color: "#8fa5ba"; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true
                                     }
                                 }
@@ -739,7 +739,7 @@ ApplicationWindow {
                                             Layout.fillWidth: true
                                             spacing: 2
                                             Label { text: "Aim toggle"; color: "#edf4f9"; font.pixelSize: 13 }
-                                            Label { text: "While the mouse is captured, press F3 to toggle camera Aim. Mouse buttons never toggle the camera lock."; color: "#8da3b8"; font.pixelSize: 11; wrapMode: Text.WordWrap }
+                                            Label { text: "While the mouse is captured, press F2 to toggle camera Aim. Mouse buttons never toggle the camera lock."; color: "#8da3b8"; font.pixelSize: 11; wrapMode: Text.WordWrap }
                                         }
                                     }
                                 }
@@ -835,7 +835,7 @@ ApplicationWindow {
                                     Rectangle { Layout.fillWidth: true; height: 1; color: "#2d4052" }
 
                                     Label {
-                                        text: "F3 is the camera lock shortcut. F2 only enables/disables mapped mouse-button actions; disabled buttons pass through as native Android clicks."
+                                        text: "F2 is the camera lock shortcut while F1 capture is active. Mouse-button mappings remain enabled. F3 is not a WayTouch hotkey."
                                         color: "#8fa5ba"; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true
                                     }
                                     RowLayout {
@@ -1012,7 +1012,7 @@ ApplicationWindow {
                                         color: "#8fa5ba"; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true
                                     }
                                     Label {
-                                        text: "Android receives native SOURCE_MOUSE MotionEvents over TCP 27186. F3 diverts motion to a virtual touch finger; F1 alone controls host/Android mouse ownership."
+                                        text: "Android receives native SOURCE_MOUSE MotionEvents over TCP 27186. F2 diverts camera motion to a virtual touch finger; F1 controls host/Android mouse ownership."
                                         color: "#8fa5ba"; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true
                                     }
                                 }

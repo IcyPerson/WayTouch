@@ -12,9 +12,9 @@ const EV_KEY: u16 = EventType::KEY.0;
 const INPUT_DOWN: i32 = 1;
 const INPUT_UP: i32 = 0;
 
-/// Keyboard codes reserved by the controller: F1/F2/F3 hotkeys and the
-/// Ctrl+Alt+Esc emergency chord. Movement keys and bindings must avoid them.
-const RESERVED_EMERGENCY_CODES: [u16; 8] = [
+/// Keyboard codes reserved by the controller: F1 capture, F2 camera lock and
+/// the Ctrl+Alt+Esc emergency chord. Movement keys and bindings must avoid them.
+const RESERVED_EMERGENCY_CODES: [u16; 7] = [
     KeyCode::KEY_LEFTCTRL.0,
     KeyCode::KEY_RIGHTCTRL.0,
     KeyCode::KEY_LEFTALT.0,
@@ -22,7 +22,6 @@ const RESERVED_EMERGENCY_CODES: [u16; 8] = [
     KeyCode::KEY_ESC.0,
     KeyCode::KEY_F1.0,
     KeyCode::KEY_F2.0,
-    KeyCode::KEY_F3.0,
 ];
 
 /// Shared button-name limit across Rust, the Android service, and both editors.
@@ -287,7 +286,7 @@ impl Profile {
             .any(|code| RESERVED_EMERGENCY_CODES.contains(code))
         {
             return Err(
-                "F1 is reserved for mouse capture; F2 for mouse-button mapping; F3 for camera aim; Ctrl/Alt/Esc for emergency stop"
+                "F1 is reserved for mouse capture; F2 for camera Aim lock; Ctrl/Alt/Esc for emergency stop"
                     .into(),
             );
         }
@@ -1519,7 +1518,7 @@ mod tests {
     }
 
     #[test]
-    fn profile_reserves_f1_f2_f3_from_movement_and_action_bindings() {
+    fn profile_reserves_f1_f2_but_allows_f3_as_a_normal_binding() {
         let mut movement_profile = profile();
         movement_profile.movement.keys.up = KeyCode::KEY_F2.0;
         assert!(movement_profile.validate().is_err());
@@ -1538,11 +1537,11 @@ mod tests {
 
         let mut f3_movement = profile();
         f3_movement.movement.keys.up = KeyCode::KEY_F3.0;
-        assert!(f3_movement.validate().is_err());
+        assert!(f3_movement.validate().is_ok());
 
         let mut f3_action = profile();
         f3_action.buttons[0].code = KeyCode::KEY_F3.0;
-        assert!(f3_action.validate().is_err());
+        assert!(f3_action.validate().is_ok());
     }
 
     #[test]

@@ -1,4 +1,5 @@
 use crate::mouse::MouseFrame;
+use std::collections::VecDeque;
 #[cfg(test)]
 use std::io::Read;
 use std::io::{self, BufRead, BufReader, Write};
@@ -14,6 +15,7 @@ const BUTTON_BITS: [u16; 5] = [1, 2, 4, 8, 16];
 const ACTION_HOVER_ENTER: u8 = 9;
 const ACTION_HOVER_EXIT: u8 = 10;
 const MAX_MOTION_IN_FLIGHT: usize = 8;
+const MAX_PENDING_TRANSITIONS: usize = 256;
 
 pub(crate) struct AndroidMouse {
     sender: Option<SyncSender<MouseFrame>>,
@@ -259,6 +261,40 @@ fn is_position_query(frame: MouseFrame) -> bool {
     frame.action == 13
 }
 
+fn enqueue_offline_transition(
+    queue: &mut VecDeque<MouseFrame>,
+    frame: MouseFrame,
+    overflowed: &mut bool,
+) {
+    // Only physical button edges are lossless state transitions. Motion,
+    // hover snapshots and scroll deltas are stale after reconnect.
+    if !matches!(frame.action, 11 | 12) || *overflowed {
+        return;
+    }
+    if queue.len() >= MAX_PENDING_TRANSITIONS {
+        queue.clear();
+        *overflowed = true;
+        return;
+    }
+    queue.push_back(frame);
+}
+
+fn requeue_failed_transition(
+    queue: &mut VecDeque<MouseFrame>,
+    frame: MouseFrame,
+    overflowed: &mut bool,
+) {
+    if !matches!(frame.action, 11 | 12) || *overflowed {
+        return;
+    }
+    if queue.len() >= MAX_PENDING_TRANSITIONS {
+        queue.clear();
+        *overflowed = true;
+        return;
+    }
+    queue.push_front(frame);
+}
+
 fn cancel_frame() -> MouseFrame {
     MouseFrame {
         action: 3,
@@ -331,7 +367,10 @@ impl AndroidMouse {
                 let mut reported_offline = false;
                 let mut next_sequence = 1u64;
                 let mut last_buttons: u16 = 0;
-                let mut pending_frame: Option<MouseFrame> = None;
+                // Button state confirmed by the last Android acknowledgement.
+                let mut delivered_buttons: u16 = 0;
+                let mut pending_frames = VecDeque::<MouseFrame>::new();
+                let mut pending_overflowed = false;
                 let mut pipeline_batches = 0u64;
                 let mut batched_motion_frames = 0u64;
                 let mut single_motion_frames = 0u64;
@@ -340,51 +379,43 @@ impl AndroidMouse {
                 let mut report_pipeline_at = Instant::now() + Duration::from_secs(5);
 
                 loop {
-                    let mut frame = match pending_frame.take() {
-                        Some(frame) => frame,
-                        None => match receiver.recv_timeout(Duration::from_secs(3)) {
-                            Ok(frame) => frame,
-                            Err(RecvTimeoutError::Timeout) => {
-                                // Keep the Android mouse slot alive while idle.
-                                // Action 13 is a no-op that only acknowledges a barrier.
-                                if stream.is_some() {
-                                    position_query_frame(last_buttons)
-                                } else {
-                                    continue;
-                                }
-                            }
-                            Err(RecvTimeoutError::Disconnected) => break,
-                        },
-                    };
-                    last_buttons = frame.buttons;
-
                     if stream.is_none() {
+                        // Collect button edges received during an outage. Relative
+                        // motion and scroll are intentionally not replayed late.
+                        while let Ok(frame) = receiver.try_recv() {
+                            last_buttons = frame.buttons;
+                            enqueue_offline_transition(
+                                &mut pending_frames,
+                                frame,
+                                &mut pending_overflowed,
+                            );
+                        }
+
                         if Instant::now() < retry_after {
-                            // The transport is down and the retry window has not
-                            // elapsed. Park the frame that woke the worker instead of
-                            // dropping it — it may be a lone lossless button transition
-                            // — and let the timer, not further input, drive the
-                            // reconnect attempt.
-                            pending_frame = Some(frame);
-                            let wait = retry_after
-                                .saturating_duration_since(Instant::now())
-                                .min(Duration::from_millis(100));
+                            let wait = retry_after.saturating_duration_since(Instant::now());
                             match receiver.recv_timeout(wait) {
-                                Ok(early) => {
-                                    last_buttons = early.buttons;
-                                    pending_frame = Some(early);
+                                Ok(frame) => {
+                                    last_buttons = frame.buttons;
+                                    enqueue_offline_transition(
+                                        &mut pending_frames,
+                                        frame,
+                                        &mut pending_overflowed,
+                                    );
+                                    while let Ok(next) = receiver.try_recv() {
+                                        last_buttons = next.buttons;
+                                        enqueue_offline_transition(
+                                            &mut pending_frames,
+                                            next,
+                                            &mut pending_overflowed,
+                                        );
+                                    }
                                 }
                                 Err(RecvTimeoutError::Timeout) => {}
                                 Err(RecvTimeoutError::Disconnected) => break,
                             }
-                            continue;
-                        }
-
-                        // The connection is down: collapse only the stale backlog
-                        // to the latest button state. Old motion deltas are not replayed.
-                        while let Ok(pending) = receiver.try_recv() {
-                            last_buttons = pending.buttons;
-                            frame = pending;
+                            if Instant::now() < retry_after {
+                                continue;
+                            }
                         }
 
                         match TcpStream::connect_timeout(&address, Duration::from_millis(180)) {
@@ -410,17 +441,26 @@ impl AndroidMouse {
                                 };
 
                                 let was_offline = reported_offline;
-                                if was_offline {
-                                    // Re-establish button state before accepting fresh motion.
-                                    // These barriers are ordered and never batched with MOVE.
-                                    next_sequence = 1;
+                                let needs_resync = was_offline
+                                    || !pending_frames.is_empty()
+                                    || pending_overflowed
+                                    || delivered_buttons != 0;
+                                // After overflow, exact clicks cannot be reconstructed; restore
+                                // the latest held-button snapshot so no button remains stuck.
+                                let restore_state = if pending_overflowed {
+                                    last_buttons
+                                } else {
+                                    delivered_buttons
+                                };
+
+                                if needs_resync {
                                     let resync = connection
                                         .send_one(&mut next_sequence, cancel_frame())
                                         .and_then(|_| {
                                             restore_buttons(
                                                 &mut connection,
                                                 &mut next_sequence,
-                                                last_buttons,
+                                                restore_state,
                                             )
                                         });
                                     if let Err(error) = resync {
@@ -431,9 +471,19 @@ impl AndroidMouse {
                                     }
                                 }
 
-                                // Android owns the absolute pointer. Query it after every
-                                // connection so stale relative deltas are never replayed.
-                                match connection.send_one(&mut next_sequence, position_query_frame(last_buttons)) {
+                                if pending_overflowed {
+                                    pending_frames.clear();
+                                    eprintln!(
+                                        "ANDROID_MOUSE_OFFLINE_QUEUE_OVERFLOW transitions_dropped=true restored_buttons={restore_state}"
+                                    );
+                                    pending_overflowed = false;
+                                }
+                                delivered_buttons = restore_state;
+
+                                match connection.send_one(
+                                    &mut next_sequence,
+                                    position_query_frame(restore_state),
+                                ) {
                                     Ok(position) => publish_position(&worker_position, position),
                                     Err(error) => {
                                         eprintln!("ANDROID_MOUSE_POSITION_SYNC_ERROR error={error}");
@@ -446,12 +496,13 @@ impl AndroidMouse {
                                 stream = Some(connection);
                                 if was_offline {
                                     eprintln!(
-                                        "ANDROID_MOUSE_RECONNECTED address={ADDRESS} buttons={last_buttons}"
+                                        "ANDROID_MOUSE_RECONNECTED address={ADDRESS} buttons={restore_state}"
                                     );
-                                    reported_offline = false;
-                                    continue;
+                                } else {
+                                    println!("ANDROID_MOUSE_CONNECTED address={ADDRESS}");
                                 }
-                                println!("ANDROID_MOUSE_CONNECTED address={ADDRESS}");
+                                reported_offline = false;
+                                continue;
                             }
                             Err(error) => {
                                 if !reported_offline {
@@ -466,20 +517,37 @@ impl AndroidMouse {
                         }
                     }
 
+                    let frame = match pending_frames.pop_front() {
+                        Some(frame) => frame,
+                        None => match receiver.recv_timeout(Duration::from_secs(3)) {
+                            Ok(frame) => {
+                                last_buttons = frame.buttons;
+                                frame
+                            }
+                            Err(RecvTimeoutError::Timeout) => {
+                                // Keep the Android mouse slot alive while idle.
+                                // Action 13 is a no-op that only acknowledges a barrier.
+                                position_query_frame(delivered_buttons)
+                            }
+                            Err(RecvTimeoutError::Disconnected) => break,
+                        },
+                    };
+
                     if let Some(connection) = stream.as_mut() {
                         let mut batch = Vec::with_capacity(MAX_MOTION_IN_FLIGHT);
                         if is_motion_snapshot(frame) {
                             batch.push(frame);
-                            // Only adjacent hover snapshots may share a window.
-                            // The first state-changing event is held for the next
-                            // iteration, after every earlier motion ACK is received.
+                            // Only adjacent hover snapshots may share a window. The first
+                            // state-changing event is queued for the next iteration.
                             while batch.len() < MAX_MOTION_IN_FLIGHT {
                                 match receiver.try_recv() {
                                     Ok(next) if is_motion_snapshot(next) => {
+                                        last_buttons = next.buttons;
                                         batch.push(next);
                                     }
                                     Ok(next) => {
-                                        pending_frame = Some(next);
+                                        last_buttons = next.buttons;
+                                        pending_frames.push_front(next);
                                         break;
                                     }
                                     Err(_) => break,
@@ -524,9 +592,24 @@ impl AndroidMouse {
                             report_pipeline_at = Instant::now() + Duration::from_secs(5);
                         }
                         match delivery {
-                            Ok(position) => publish_position(&worker_position, position),
+                            Ok(position) => {
+                                delivered_buttons = batch
+                                    .last()
+                                    .map(|last| last.buttons)
+                                    .unwrap_or(frame.buttons);
+                                publish_position(&worker_position, position);
+                            }
                             Err(error) => {
                                 eprintln!("ANDROID_MOUSE_DELIVERY_ERROR error={error}; reconnecting");
+                                // A transition may have reached Android even if its ACK was
+                                // lost. Reconnect from the last ACKed state and retry it first.
+                                if batch.is_empty() {
+                                    requeue_failed_transition(
+                                        &mut pending_frames,
+                                        frame,
+                                        &mut pending_overflowed,
+                                    );
+                                }
                                 stream = None;
                                 next_sequence = 1;
                                 retry_after = Instant::now() + Duration::from_millis(100);
@@ -803,5 +886,73 @@ mod tests {
             }
         }
         assert_eq!(states, vec![(1, 1), (4, 5), (16, 21)]);
+    }
+    fn offline_frame(action: u8, buttons: u16, action_button: u16) -> MouseFrame {
+        MouseFrame {
+            action,
+            buttons,
+            action_button,
+            relative_x: 0.0,
+            relative_y: 0.0,
+            horizontal_scroll: 0.0,
+            vertical_scroll: 0.0,
+        }
+    }
+
+    #[test]
+    fn offline_queue_preserves_button_down_up_order() {
+        let mut queue = VecDeque::new();
+        let mut overflowed = false;
+        let down = offline_frame(11, 1, 1);
+        let up = offline_frame(12, 0, 1);
+        enqueue_offline_transition(&mut queue, down, &mut overflowed);
+        enqueue_offline_transition(&mut queue, up, &mut overflowed);
+        assert!(!overflowed);
+        assert_eq!(queue.into_iter().collect::<Vec<_>>(), vec![down, up]);
+    }
+
+    #[test]
+    fn offline_queue_discards_motion_scroll_and_hover() {
+        let mut queue = VecDeque::new();
+        let mut overflowed = false;
+        for frame in [
+            offline_frame(7, 0, 0),
+            offline_frame(9, 0, 0),
+            offline_frame(8, 0, 0),
+            position_query_frame(0),
+        ] {
+            enqueue_offline_transition(&mut queue, frame, &mut overflowed);
+        }
+        let down = offline_frame(11, 1, 1);
+        enqueue_offline_transition(&mut queue, down, &mut overflowed);
+        assert_eq!(queue.into_iter().collect::<Vec<_>>(), vec![down]);
+    }
+
+    #[test]
+    fn failed_transition_is_retried_before_later_transitions() {
+        let mut queue = VecDeque::new();
+        let mut overflowed = false;
+        let later = offline_frame(12, 0, 1);
+        let failed = offline_frame(11, 1, 1);
+        enqueue_offline_transition(&mut queue, later, &mut overflowed);
+        requeue_failed_transition(&mut queue, failed, &mut overflowed);
+        assert_eq!(queue.into_iter().collect::<Vec<_>>(), vec![failed, later]);
+    }
+
+    #[test]
+    fn offline_queue_overflow_is_bounded_and_signalled() {
+        let mut queue = VecDeque::new();
+        let mut overflowed = false;
+        for index in 0..=MAX_PENDING_TRANSITIONS {
+            enqueue_offline_transition(
+                &mut queue,
+                offline_frame(11, (index % 2) as u16, 1),
+                &mut overflowed,
+            );
+        }
+        assert!(overflowed);
+        assert!(queue.is_empty());
+        enqueue_offline_transition(&mut queue, offline_frame(11, 1, 1), &mut overflowed);
+        assert!(queue.is_empty());
     }
 }

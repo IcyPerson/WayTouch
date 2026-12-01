@@ -217,7 +217,7 @@ impl MouseConfig {
             return Err("mouse.look.rate_cap_hz must be in [30, 1000] Hz".into());
         }
         // Legacy hold_button/activation_mode fields are parsed for compatibility only.
-        // The active camera lock is controlled exclusively by the F3 key path.
+        // The active camera lock is controlled exclusively by the F2 hotkey path.
         let acceleration = &self.look.acceleration;
         if !acceleration.threshold.is_finite() || !(0.05..=20.0).contains(&acceleration.threshold) {
             return Err(
@@ -334,7 +334,7 @@ impl MouseLookEngine {
         self.look_active()
     }
 
-    /// Set Aim from the dedicated F3 hotkey. Mouse buttons never change this state.
+    /// Set Aim from the dedicated F2 hotkey. Mouse buttons never change this state.
     pub(crate) fn set_manual_lock<T>(
         &mut self,
         locked: bool,
@@ -1393,7 +1393,7 @@ mod tests {
     }
 
     #[test]
-    fn f3_is_the_only_toggle_for_touch_drag_aim() {
+    fn manual_aim_lock_stays_active_until_explicit_unlock() {
         let look = MouseLookConfig {
             mode: MouseLookMode::TouchDrag,
             ..MouseLookConfig::default()

@@ -22,7 +22,7 @@ The supported deployment target remains Linux x86_64 + Waydroid. Compatibility w
 - [x] Separate touch, layout, cursor and mouse endpoints.
 - [x] Revision-guarded layout synchronization and atomic profile writes.
 - [x] Android editor/dashboard redesign with Persian and English dashboard strings.
-- [x] Desktop F2 mapping-suspension state, ordered incremental log parsing, and visible session guidance independent from F1 capture.
+- [x] Desktop F2 camera-Aim lock state, ordered incremental log parsing, and visible session guidance independent from F1 capture.
 - [x] Makefile build entry-point executable modes guarded by CI regression checks.
 - [x] Android diagnostic report that omits the session token and profile contents.
 - [x] Notification settings gate before enabling persistent editor controls.
@@ -66,7 +66,7 @@ The supported deployment target remains Linux x86_64 + Waydroid. Compatibility w
 
 - [ ] Extract the remaining hard-coded Android editor strings into localized resources.
 - [ ] Replace the Canvas editor's single accessibility node with actionable semantic elements for each control.
-- [ ] Add onboarding that explains evdev capture, F1/F2/F3 and emergency release before the first session.
+- [ ] Add onboarding that explains evdev capture, F1/F2 and emergency release before the first session.
 - [ ] Add profile backup, restore, duplicate, rename and reset workflows.
 - [ ] Add a guided calibration flow for screen dimensions, joystick center and camera sensitivity.
 
