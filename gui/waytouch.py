@@ -26,9 +26,9 @@ from PySide6.QtCore import (
     QObject, Property, QProcess, QThread, QTimer, Signal, Slot
 )
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(os.environ.get("WAYTOUCH_ROOT", Path(__file__).resolve().parents[1])).expanduser().resolve()
 HOST = ROOT / "rust-host" / "target" / "release" / "waytouch-host"
-PROFILE_DIR = ROOT / "profiles"
+PROFILE_DIR = Path(os.environ.get("WAYTOUCH_PROFILE_DIR", ROOT / "profiles")).expanduser().resolve()
 SERVER_SCRIPT = ROOT / "scripts" / "start-server.sh"
 BUILD_SCRIPT = ROOT / "scripts" / "build.sh"
 REMOTE_LOG = "/data/local/tmp/waytouch.log"
@@ -1621,6 +1621,8 @@ def main() -> int:
     if not engine.rootObjects():
         return 2
     backend.quitRequested.connect(app.quit)
+    if os.environ.get("WAYTOUCH_SMOKE_TEST") == "1":
+        QTimer.singleShot(500, app.quit)
     return app.exec()
 
 
