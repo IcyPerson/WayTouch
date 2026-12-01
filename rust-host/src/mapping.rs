@@ -1532,6 +1532,7 @@ mod tests {
         assert!(f1_movement.validate().is_err());
 
         let mut f1_action = profile();
+        f1_action.buttons[0].source = ButtonSource::Key;
         f1_action.buttons[0].code = KeyCode::KEY_F1.0;
         assert!(f1_action.validate().is_err());
 
@@ -1540,6 +1541,7 @@ mod tests {
         assert!(f3_movement.validate().is_ok());
 
         let mut f3_action = profile();
+        f3_action.buttons[0].source = ButtonSource::Key;
         f3_action.buttons[0].code = KeyCode::KEY_F3.0;
         assert!(f3_action.validate().is_ok());
     }
