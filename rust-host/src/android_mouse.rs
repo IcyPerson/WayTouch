@@ -261,6 +261,18 @@ fn is_position_query(frame: MouseFrame) -> bool {
     frame.action == 13
 }
 
+fn updates_button_snapshot(frame: MouseFrame) -> bool {
+    // set_cursor_active/set_aiming emit hover transitions with buttons=0;
+    // those cursor lifecycle messages do not describe the physical buttons.
+    !matches!(frame.action, 9 | 10)
+}
+
+fn remember_button_snapshot(frame: MouseFrame, buttons: &mut u16) {
+    if updates_button_snapshot(frame) {
+        *buttons = frame.buttons;
+    }
+}
+
 fn enqueue_offline_transition(
     queue: &mut VecDeque<MouseFrame>,
     frame: MouseFrame,
@@ -383,7 +395,7 @@ impl AndroidMouse {
                         // Collect button edges received during an outage. Relative
                         // motion and scroll are intentionally not replayed late.
                         while let Ok(frame) = receiver.try_recv() {
-                            last_buttons = frame.buttons;
+                            remember_button_snapshot(frame, &mut last_buttons);
                             enqueue_offline_transition(
                                 &mut pending_frames,
                                 frame,
@@ -395,14 +407,14 @@ impl AndroidMouse {
                             let wait = retry_after.saturating_duration_since(Instant::now());
                             match receiver.recv_timeout(wait) {
                                 Ok(frame) => {
-                                    last_buttons = frame.buttons;
+                                    remember_button_snapshot(frame, &mut last_buttons);
                                     enqueue_offline_transition(
                                         &mut pending_frames,
                                         frame,
                                         &mut pending_overflowed,
                                     );
                                     while let Ok(next) = receiver.try_recv() {
-                                        last_buttons = next.buttons;
+                                        remember_button_snapshot(next, &mut last_buttons);
                                         enqueue_offline_transition(
                                             &mut pending_frames,
                                             next,
@@ -465,6 +477,7 @@ impl AndroidMouse {
                                         });
                                     if let Err(error) = resync {
                                         eprintln!("ANDROID_MOUSE_RESYNC_ERROR error={error}");
+                                        next_sequence = 1;
                                         retry_after = Instant::now() + Duration::from_millis(250);
                                         reported_offline = true;
                                         continue;
@@ -487,6 +500,7 @@ impl AndroidMouse {
                                     Ok(position) => publish_position(&worker_position, position),
                                     Err(error) => {
                                         eprintln!("ANDROID_MOUSE_POSITION_SYNC_ERROR error={error}");
+                                        next_sequence = 1;
                                         retry_after = Instant::now() + Duration::from_millis(250);
                                         reported_offline = true;
                                         continue;
@@ -521,7 +535,7 @@ impl AndroidMouse {
                         Some(frame) => frame,
                         None => match receiver.recv_timeout(Duration::from_secs(3)) {
                             Ok(frame) => {
-                                last_buttons = frame.buttons;
+                                remember_button_snapshot(frame, &mut last_buttons);
                                 frame
                             }
                             Err(RecvTimeoutError::Timeout) => {
@@ -542,11 +556,11 @@ impl AndroidMouse {
                             while batch.len() < MAX_MOTION_IN_FLIGHT {
                                 match receiver.try_recv() {
                                     Ok(next) if is_motion_snapshot(next) => {
-                                        last_buttons = next.buttons;
+                                        remember_button_snapshot(next, &mut last_buttons);
                                         batch.push(next);
                                     }
                                     Ok(next) => {
-                                        last_buttons = next.buttons;
+                                        remember_button_snapshot(next, &mut last_buttons);
                                         pending_frames.push_front(next);
                                         break;
                                     }
@@ -593,10 +607,15 @@ impl AndroidMouse {
                         }
                         match delivery {
                             Ok(position) => {
-                                delivered_buttons = batch
-                                    .last()
-                                    .map(|last| last.buttons)
-                                    .unwrap_or(frame.buttons);
+                                if let Some(latest) = batch
+                                    .iter()
+                                    .rev()
+                                    .find(|candidate| updates_button_snapshot(**candidate))
+                                {
+                                    delivered_buttons = latest.buttons;
+                                } else if batch.is_empty() && updates_button_snapshot(frame) {
+                                    delivered_buttons = frame.buttons;
+                                }
                                 publish_position(&worker_position, position);
                             }
                             Err(error) => {
@@ -955,4 +974,15 @@ mod tests {
         enqueue_offline_transition(&mut queue, offline_frame(11, 1, 1), &mut overflowed);
         assert!(queue.is_empty());
     }
+    #[test]
+    fn cursor_lifecycle_frames_do_not_clear_the_physical_button_snapshot() {
+        let mut buttons = 2u16;
+        let hover_exit = offline_frame(10, 0, 0);
+        remember_button_snapshot(hover_exit, &mut buttons);
+        assert_eq!(buttons, 2);
+        let release = offline_frame(12, 0, 2);
+        remember_button_snapshot(release, &mut buttons);
+        assert_eq!(buttons, 0);
+    }
+
 }
