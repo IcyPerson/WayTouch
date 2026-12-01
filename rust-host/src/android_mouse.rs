@@ -3,7 +3,7 @@ use crate::mouse::MouseFrame;
 use std::io::Read;
 use std::io::{self, BufRead, BufReader, Write};
 use std::net::{SocketAddr, TcpStream};
-use std::sync::mpsc::{self, SyncSender, TrySendError};
+use std::sync::mpsc::{self, RecvTimeoutError, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -21,16 +21,24 @@ pub(crate) struct AndroidMouse {
     latest_position: Arc<Mutex<Option<(f32, f32)>>>,
 }
 
+fn wire_axis(value: f32, limit: f32) -> f32 {
+    if value.is_finite() {
+        value.clamp(-limit, limit)
+    } else {
+        0.0
+    }
+}
+
 fn encode_frame(sequence: u64, frame: MouseFrame) -> String {
     format!(
         "WTM3 {sequence} {} {} {} {:.3} {:.3} {:.3} {:.3}\n",
         frame.action,
         frame.buttons,
         frame.action_button,
-        frame.relative_x,
-        frame.relative_y,
-        frame.horizontal_scroll,
-        frame.vertical_scroll
+        wire_axis(frame.relative_x, 8192.0),
+        wire_axis(frame.relative_y, 8192.0),
+        wire_axis(frame.horizontal_scroll, 1000.0),
+        wire_axis(frame.vertical_scroll, 1000.0)
     )
 }
 
@@ -247,6 +255,10 @@ fn is_motion_snapshot(frame: MouseFrame) -> bool {
     frame.action == 7 || frame.action == 9
 }
 
+fn is_position_query(frame: MouseFrame) -> bool {
+    frame.action == 13
+}
+
 fn cancel_frame() -> MouseFrame {
     MouseFrame {
         action: 3,
@@ -259,10 +271,11 @@ fn cancel_frame() -> MouseFrame {
     }
 }
 
-fn position_query_frame() -> MouseFrame {
+fn position_query_frame(buttons: u16) -> MouseFrame {
     MouseFrame {
         action: 13,
-        buttons: 0,
+        // No-op barrier; preserve the last physical button snapshot.
+        buttons,
         action_button: 0,
         relative_x: 0.0,
         relative_y: 0.0,
@@ -317,7 +330,7 @@ impl AndroidMouse {
                 let mut retry_after = Instant::now();
                 let mut reported_offline = false;
                 let mut next_sequence = 1u64;
-                let mut last_buttons: u16;
+                let mut last_buttons: u16 = 0;
                 let mut pending_frame: Option<MouseFrame> = None;
                 let mut pipeline_batches = 0u64;
                 let mut batched_motion_frames = 0u64;
@@ -329,9 +342,18 @@ impl AndroidMouse {
                 loop {
                     let mut frame = match pending_frame.take() {
                         Some(frame) => frame,
-                        None => match receiver.recv() {
+                        None => match receiver.recv_timeout(Duration::from_secs(3)) {
                             Ok(frame) => frame,
-                            Err(_) => break,
+                            Err(RecvTimeoutError::Timeout) => {
+                                // Keep the Android mouse slot alive while idle.
+                                // Action 13 is a no-op that only acknowledges a barrier.
+                                if stream.is_some() {
+                                    position_query_frame(last_buttons)
+                                } else {
+                                    continue;
+                                }
+                            }
+                            Err(RecvTimeoutError::Disconnected) => break,
                         },
                     };
                     last_buttons = frame.buttons;
@@ -394,7 +416,7 @@ impl AndroidMouse {
 
                                 // Android owns the absolute pointer. Query it after every
                                 // connection so stale relative deltas are never replayed.
-                                match connection.send_one(&mut next_sequence, position_query_frame()) {
+                                match connection.send_one(&mut next_sequence, position_query_frame(last_buttons)) {
                                     Ok(position) => publish_position(&worker_position, position),
                                     Err(error) => {
                                         eprintln!("ANDROID_MOUSE_POSITION_SYNC_ERROR error={error}");
@@ -449,10 +471,12 @@ impl AndroidMouse {
                         }
 
                         let delivery = if batch.is_empty() {
-                            if is_motion_snapshot(frame) {
-                                single_motion_frames = single_motion_frames.saturating_add(1);
-                            } else {
-                                transition_frames = transition_frames.saturating_add(1);
+                            if !is_position_query(frame) {
+                                if is_motion_snapshot(frame) {
+                                    single_motion_frames = single_motion_frames.saturating_add(1);
+                                } else {
+                                    transition_frames = transition_frames.saturating_add(1);
+                                }
                             }
                             connection.send_one(&mut next_sequence, frame)
                         } else {
@@ -663,6 +687,40 @@ mod tests {
         assert_eq!(sequence, 44);
         server.join().unwrap();
         assert_eq!(next_sequence(0xffff_ffff), 1);
+    }
+
+    #[test]
+    fn position_query_is_not_counted_as_an_input_transition() {
+        let query = position_query_frame(0b1_0101);
+        assert!(is_position_query(query));
+        assert!(!is_motion_snapshot(query));
+    }
+
+    #[test]
+    fn position_query_is_a_noop_and_preserves_held_button_state() {
+        let query = position_query_frame(0b1_0101);
+        assert_eq!(query.action, 13);
+        assert_eq!(query.buttons, 0b1_0101);
+        assert_eq!(query.action_button, 0);
+        assert_eq!(query.relative_x, 0.0);
+        assert_eq!(query.relative_y, 0.0);
+        assert_eq!(query.horizontal_scroll, 0.0);
+        assert_eq!(query.vertical_scroll, 0.0);
+    }
+
+    #[test]
+    fn wire_frame_clamps_untrusted_axis_magnitudes_and_non_finite_values() {
+        let frame = MouseFrame {
+            action: 7,
+            buttons: 0,
+            action_button: 0,
+            relative_x: 9000.0,
+            relative_y: -9000.0,
+            horizontal_scroll: f32::INFINITY,
+            vertical_scroll: -1200.0,
+        };
+        let encoded = encode_frame(1, frame);
+        assert_eq!(encoded, "WTM3 1 7 0 0 8192.000 -8192.000 0.000 -1000.000\n");
     }
 
     #[test]

@@ -218,3 +218,36 @@ assert "@style/WayTouchTheme" in manifest_text
 assert (ROOT / "android-editor/src/main/res/values/styles.xml").is_file()
 assert "dashboard_title" in (ROOT / "android-editor/src/main/res/values/strings.xml").read_text()
 assert "dashboard_title" in (ROOT / "android-editor/src/main/res/values-fa/strings.xml").read_text()
+
+# Product onboarding and transport-performance contracts.
+touch_injector_source = (ROOT / "android-server/src/main/kotlin/com/waytouch/Server.kt").read_text(encoding="utf-8")
+mouse_server_source = mouse_server
+mouse_transport_source = (ROOT / "rust-host/src/android_mouse.rs").read_text(encoding="utf-8")
+main_report = main_ui_source.split("private fun buildDiagnosticReport()", 1)[1].split(
+    "private fun copyDiagnostics()", 1
+)[0]
+assert "cachedTouchscreenDeviceId" in touch_injector_source
+assert "cachedMouseDeviceId" in touch_injector_source
+assert "DEVICE_ID_REFRESH_INTERVAL_MS = 500L" in touch_injector_source
+assert "setAxisValue(MotionEvent.AXIS_HSCROLL, 0f)" in touch_injector_source
+assert "ACK_MAGIC_BYTES" in touch_injector_source
+assert "client.soTimeout = 10_000" in mouse_server_source
+assert "receiver.recv_timeout(Duration::from_secs(3))" in mouse_transport_source
+assert "position_query_frame(last_buttons)" in mouse_transport_source
+assert "wire_axis(frame.relative_x, 8192.0)" in mouse_transport_source
+assert "wire_axis(frame.vertical_scroll, 1000.0)" in mouse_transport_source
+assert "getSharedPreferences" not in main_report
+assert "IPC_TOKEN_KEY" not in main_report
+assert 'getString("session_token")' not in main_report
+assert "profile_data=omitted" in main_report and "ipc_token=omitted" in main_report
+assert "host_session_token=" in main_report and "host_session=" not in main_report
+assert "requestNotificationSettings" in main_ui_source
+assert "notificationSettingsButton.visibility" in main_ui_source
+assert "startButton.isEnabled = canStart" in main_ui_source
+assert '"2.1.1"' not in main_ui_source
+assert "ClipData.newPlainText" in main_ui_source
+
+# Makefile invokes these scripts directly; executable mode is part of the build contract.
+for executable_script in ("scripts/build.sh", "scripts/build-android-editor.sh"):
+    executable_mode = (ROOT / executable_script).stat().st_mode
+    assert executable_mode & 0o111, f"{executable_script} must remain executable in Git"

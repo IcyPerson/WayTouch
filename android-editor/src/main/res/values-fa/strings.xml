@@ -53,4 +53,9 @@
     <string name="section_actions_detail">باز کردن ویرایشگر یا بررسی سلامت سرویس‌ها</string>
     <string name="footer_security">محلی · احراز هویت با توکن</string>
     <string name="start_failed">اجرای WayTouch ناموفق بود.</string>
+    <string name="notification_settings">باز کردن تنظیمات اعلان‌ها</string>
+    <string name="notification_permission_required">برای نمایش کنترل‌های پایدار ویرایشگر، اعلان‌های WayTouch را فعال کنید.</string>
+    <string name="copy_diagnostics">کپی گزارش عیب‌یابی</string>
+    <string name="diagnostics_privacy_note">توکن نشست و اطلاعات پروفایل کنترل بازی در گزارش قرار نمی‌گیرند.</string>
+    <string name="diagnostics_copied">گزارش عیب‌یابی کپی شد؛ پیش از ارسال آن را مرور کنید.</string>
 </resources>

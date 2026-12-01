@@ -43,6 +43,20 @@ if errors:
 root = engine.rootObjects()[0]
 root.setProperty("width", 1180)
 root.setProperty("height", 800)
+
+# F2 mapping suspension must have a visible, actionable banner in the command bar.
+mapping_banner = root.findChild(QObject, "mappingSuspendedBanner")
+if mapping_banner is None:
+    raise SystemExit("F2 mapping suspension banner is missing from the command bar.")
+backend._set_mouse_mapping_suspended(True)
+app.processEvents()
+if not bool(mapping_banner.property("visible")):
+    raise SystemExit("F2 suspension banner did not become visible.")
+backend._set_mouse_mapping_suspended(False)
+app.processEvents()
+if bool(mapping_banner.property("visible")):
+    raise SystemExit("F2 suspension banner did not hide after mapping resumed.")
+
 panels = root.findChildren(QObject, "glassPanel")
 heights = [float(panel.property("height")) for panel in panels]
 if len(panels) != 19 or any(height < 60 for height in heights):

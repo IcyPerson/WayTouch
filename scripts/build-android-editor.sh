@@ -27,7 +27,7 @@ BUILD_MODE="${WAYTOUCH_BUILD_MODE:-debug}"
 DEBUG_KEYSTORE="$HOME/.local/share/waytouch/android-editor-debug.keystore"
 APK="$WORK/waytouch-editor.apk"
 
-for tool in "$KOTLINC" javac keytool zip unzip java curl; do
+for tool in "$KOTLINC" javac keytool jar zip unzip java curl; do
   command -v "$tool" >/dev/null || { echo "Missing tool: $tool" >&2; exit 1; }
 done
 [[ -f "$ANDROID_JAR" ]] || { echo "Missing Android API jar: $ANDROID_JAR" >&2; exit 1; }
@@ -83,11 +83,10 @@ echo "[1/5] Compiling Android editor (Kotlin)"
 "$KOTLINC" "$ROOT"/android-editor/src/main/kotlin/com/waytouch/editor/*.kt \
   -classpath "$ANDROID_JAR:$WORK/classes" -include-runtime -d "$WORK/waytouch-editor.jar"
 
-echo "[2/5] Converting editor to DEX"
-# R.class is only resolved at compile time today because kotlinc inlines the
-# static final resource ids. Package it anyway: any future runtime reference
-# to R (or an R8 pass that stops inlining) would otherwise crash with
-# NoClassDefFoundError on launch.
+echo "[2/5] Converting editor and generated Android resources to DEX"
+# Keep the generated R class in the DEX set as well as the Kotlin runtime.
+# Static resource ids are often inlined by Kotlin, but this avoids a runtime
+# NoClassDefFoundError if a resource reference is introduced later.
 jar cf "$WORK/editor-resources.jar" -C "$WORK/classes" .
 java -cp "$R8_JAR" com.android.tools.r8.D8 --min-api 28 --lib "$ANDROID_JAR" \
   --output "$WORK/dex" "$WORK/waytouch-editor.jar" "$WORK/editor-resources.jar" >"$WORK/d8.log" 2>&1

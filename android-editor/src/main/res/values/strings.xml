@@ -53,4 +53,9 @@ Your layout.</string>
     <string name="section_actions_detail">Open the editor or refresh service health</string>
     <string name="footer_security">LOCAL · TOKEN AUTHENTICATED</string>
     <string name="start_failed">WayTouch could not start.</string>
+    <string name="notification_settings">Open notification settings</string>
+    <string name="notification_permission_required">Enable WayTouch notifications so Android can keep the editor controls visible.</string>
+    <string name="copy_diagnostics">Copy diagnostic report</string>
+    <string name="diagnostics_privacy_note">The report omits session tokens and game-control profile data.</string>
+    <string name="diagnostics_copied">Diagnostic report copied. Review it before sharing.</string>
 </resources>
