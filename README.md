@@ -96,6 +96,14 @@ After starting Waydroid, start the Android service with:
 
 The release APK is debug-signed until a persistent Android release keystore is configured in the repository's Actions secrets. Debug-signed APKs are suitable for fresh installs and testing; stable APK upgrades require the same release signing key for every version.
 
+To publish the next version from a clean checkout, authenticate the GitHub CLI once with `gh auth login`, then run:
+
+```bash
+make release
+```
+
+This defaults to a patch release. Use `./scripts/release.sh minor`, `./scripts/release.sh major`, or `./scripts/release.sh --version 2.2.0` for another version. The script synchronizes `main`, runs `make build`, increments the Android versionCode/versionName, commits the version change, creates an annotated tag, atomically pushes the commit and tag, and waits for the Release workflow to publish its assets. Use `--dry-run` to preview or `--skip-build` to rely on CI for the full build.
+
 ## Set up the build environment
 
 On CachyOS or Arch Linux, install the system packages:
