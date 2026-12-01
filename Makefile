@@ -14,7 +14,8 @@ help:
 	  '  make fmt           Apply Rust formatting' \
 	  '  make fmt-check     Verify Rust formatting without changing files' \
 	  '  make lint          Run Clippy with warnings denied' \
-	  '  make android-editor Build and sign the local debug editor APK' \
+	  '  make android-editor Build and sign the local debug editor APK' \\
+  '  make release       Bump version, tag, push and wait for GitHub Release' \
 	  '  make clean         Remove generated build outputs'
 
 setup:
