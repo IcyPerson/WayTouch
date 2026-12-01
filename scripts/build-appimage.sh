@@ -140,20 +140,7 @@ install -m 0644 "$APK" "$PROJECT/android-editor/build/waytouch-editor.apk"
 
 install -m 0644 "$ROOT/assets/waytouch.svg" "$APPDIR/waytouch.svg"
 install -m 0644 "$ROOT/assets/waytouch.svg" "$APPDIR/usr/share/icons/hicolor/scalable/apps/waytouch.svg"
-cat > "$APPDIR/waytouch.desktop" <<'DESKTOP'
-[Desktop Entry]
-Type=Application
-Name=WayTouch
-GenericName=Waydroid Input Controller
-Comment=Configure keyboard, touch and mouse look for Waydroid
-Exec=AppRun
-Icon=waytouch
-Terminal=false
-StartupNotify=true
-Categories=Utility;Game;
-Keywords=Waydroid;Mouse;Controller;Input;Touch;
-DESKTOP
-install -m 0644 "$APPDIR/waytouch.desktop" "$APPDIR/usr/share/applications/waytouch.desktop"
+
 
 install -m 0755 "$ROOT/AppImage/AppRun" "$APPDIR/AppRun"
 install -m 0644 "$ROOT/AppImage/waytouch.desktop" "$APPDIR/waytouch.desktop"
@@ -162,9 +149,9 @@ install -m 0644 "$ROOT/AppImage/waytouch.desktop" "$APPDIR/usr/share/application
 log "Checking standalone Qt Quick startup before packing"
 SMOKE_HOME="$BUILD_DIR/smoke-home"
 mkdir -p "$SMOKE_HOME/config" "$SMOKE_HOME/state"
+XDG_CONFIG_HOME="$SMOKE_HOME/config" \
+XDG_STATE_HOME="$SMOKE_HOME/state" \
 WAYTOUCH_ROOT="$PROJECT" \
-WAYTOUCH_PROFILE_DIR="$SMOKE_HOME/config/profiles" \
-WAYTOUCH_LOCAL_LAYOUT_FILE="$SMOKE_HOME/state/default-layout.json" \
 WAYTOUCH_SMOKE_TEST=1 \
 QT_QPA_PLATFORM=offscreen \
   "$APPDIR/AppRun" > "$BUILD_DIR/appimage-smoke.log" 2>&1 || {
