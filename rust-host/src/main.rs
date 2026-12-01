@@ -39,16 +39,9 @@ enum MouseButtonRoute {
 
 /// Mouse-button bindings stay enabled while capture is active. This state only
 /// pairs each valid press with its matching release to reject orphan/repeat edges.
+#[derive(Default)]
 struct MouseButtonRoutingState {
     mapped_held: HashSet<u16>,
-}
-
-impl Default for MouseButtonRoutingState {
-    fn default() -> Self {
-        Self {
-            mapped_held: HashSet::new(),
-        }
-    }
 }
 
 impl MouseButtonRoutingState {
@@ -1288,7 +1281,7 @@ fn run_control_session(profile_path: PathBuf) -> Result<(), Box<dyn std::error::
                         mouse_frame.events.retain(|_| {
                             let route = mouse_routes[route_index];
                             route_index += 1;
-                            matches!(route, None)
+                            route.is_none()
                         });
                         mouse_look.handle_frame_with_touch(
                             &mouse_frame,
