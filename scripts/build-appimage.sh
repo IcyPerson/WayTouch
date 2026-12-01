@@ -103,7 +103,7 @@ qml_files = $ROOT/gui/main.qml
 
 [nuitka]
 mode = standalone
-extra_args = --quiet --noinclude-qt-translations=True
+extra_args = --quiet --noinclude-qt-translations
 SPEC
 
 (
