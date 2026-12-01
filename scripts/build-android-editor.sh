@@ -42,6 +42,8 @@ if [[ ! -s "$R8_JAR" ]]; then
   curl --fail --location --retry 2 \
     "https://storage.googleapis.com/r8-releases/raw/$R8_VERSION/r8lib.jar" \
     --output "$temporary"
+  # Verify against the pinned digest, matching scripts/build.sh.
+  printf '%s  %s\n' "$WAYTOUCH_R8_SHA256" "$temporary" | sha256sum --check
   mv "$temporary" "$R8_JAR"
   trap - EXIT
 fi
