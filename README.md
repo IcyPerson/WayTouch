@@ -77,7 +77,7 @@ Waydroid and ADB are required to install and run WayTouch. They are not needed f
 
 ## Install a published release
 
-The primary Linux download is a **self-contained x86_64 AppImage**. It bundles the Qt desktop interface, Rust host executable, Android service DEX and Android editor APK. Waydroid and ADB remain system requirements for controlling an Android device.
+The primary Linux download is a **self-contained x86_64 AppImage**. It bundles the Qt desktop interface, Rust host executable, Android service DEX and Android editor APK. Waydroid and ADB remain system requirements; the Android bootstrap script also uses the host's `python3` and `openssl` commands.
 
 Download and run the latest version:
 
