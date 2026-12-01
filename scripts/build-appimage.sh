@@ -29,6 +29,8 @@ log() { printf '\n==> %s\n' "$*"; }
 [[ "$(uname -s)" == Linux ]] || fail "AppImage packaging requires Linux."
 [[ "$(uname -m)" == x86_64 ]] || fail "This AppImage target is Linux x86_64."
 [[ -x "$PYTHON" ]] || fail "Python environment not found: $PYTHON (run make setup first)."
+PATH="$(dirname -- "$PYTHON"):$PATH"
+export PATH
 
 for tool in curl sha256sum file patchelf; do
   command -v "$tool" >/dev/null 2>&1 || fail "Required AppImage build tool is missing: $tool"
