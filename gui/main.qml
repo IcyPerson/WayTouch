@@ -631,8 +631,7 @@ ApplicationWindow {
                                         }
                                         Button {
                                             text: "Use recommended"
-                                            highlighted: wayTouchApi.profile.mouse.look.mode !== "touch_drag" ||
-                                                         Number(wayTouchApi.profile.mouse.look.hold_button) !== 273
+                                            highlighted: wayTouchApi.profile.mouse.look.mode !== "touch_drag"
                                             enabled: !wayTouchApi.controllerRunning
                                             onClicked: wayTouchApi.setMousePreset("mobile_shooter")
                                         }
@@ -739,13 +738,8 @@ ApplicationWindow {
                                         ColumnLayout {
                                             Layout.fillWidth: true
                                             spacing: 2
-                                            Label { text: "Consume the Aim button"; color: "#edf4f9"; font.pixelSize: 13 }
-                                            Label { text: "Do not forward the hold button as a normal Android mouse click while Touch Drag is active."; color: "#8da3b8"; font.pixelSize: 11; wrapMode: Text.WordWrap }
-                                        }
-                                        Switch {
-                                            checked: !wayTouchApi.profile.mouse.look.hold_button_passthrough
-                                            onToggled: wayTouchApi.setValue("mouse.look.hold_button_passthrough", !checked)
-                                            enabled: wayTouchApi.profile.mouse.look.mode === "touch_drag"
+                                            Label { text: "Aim toggle"; color: "#edf4f9"; font.pixelSize: 13 }
+                                            Label { text: "While the mouse is captured, press F3 to toggle camera Aim. Mouse buttons never toggle the camera lock."; color: "#8da3b8"; font.pixelSize: 11; wrapMode: Text.WordWrap }
                                         }
                                     }
                                 }
@@ -1227,7 +1221,7 @@ ApplicationWindow {
                                             }
                                         }
                                         Label {
-                                            text: "۸ جهت با نرمال‌سازی حرکت مورب"
+                                            text: "8 directions with diagonal normalization"
                                             color: "#8fa7bc"
                                             font.pixelSize: 10
                                         }

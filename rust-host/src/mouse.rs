@@ -588,8 +588,16 @@ impl MouseLookEngine {
         }
 
         if self.look_active() {
-            let (mut dx, mut dy) =
-                self.filtered_look_delta(*pending_x, *pending_y, timestamp_micros);
+            // Consume the accumulated deltas immediately: the rate-cap paths
+            // below return early, and the caller flushes twice per frame
+            // (once per button edge, once at frame end), so leaving the
+            // pending values in place would re-apply the same motion.
+            let (mut dx, mut dy) = {
+                let (dx, dy) = (*pending_x, *pending_y);
+                *pending_x = 0.0;
+                *pending_y = 0.0;
+                self.filtered_look_delta(dx, dy, timestamp_micros)
+            };
             if self.config.look.mode == MouseLookMode::TouchDrag {
                 // Filter every source sample, then aggregate its output until the
                 // next allowed emission slot. No raw motion is discarded.
@@ -686,10 +694,10 @@ impl MouseLookEngine {
                 },
                 send_mouse,
             )?;
+            *pending_x = 0.0;
+            *pending_y = 0.0;
         }
 
-        *pending_x = 0.0;
-        *pending_y = 0.0;
         Ok(())
     }
 
@@ -1050,6 +1058,85 @@ mod tests {
         assert_eq!(moves.len(), 2);
         let total_normalized_delta = moves[1][0] - first[0];
         assert!((total_normalized_delta - 9.0 / 1920.0).abs() < 0.000001);
+    }
+
+    #[test]
+    fn touch_drag_motion_before_a_button_edge_is_counted_once() {
+        // A hardware frame that bundles motion with a button edge is flushed
+        // twice (once per EV_KEY, once at frame end). The deferred rate-cap
+        // path must not re-apply the same pending delta on the second flush.
+        let look = MouseLookConfig {
+            mode: MouseLookMode::TouchDrag,
+            rate_cap_hz: 240,
+            smoothing: 0.0,
+            ..MouseLookConfig::default()
+        };
+        let mut engine = MouseLookEngine::new(MouseConfig {
+            look,
+            ..MouseConfig::default()
+        });
+        let mut touches = Vec::new();
+        engine
+            .set_manual_lock(true, &mut |event| {
+                touches.push(event);
+                Ok(())
+            })
+            .unwrap();
+        engine
+            .handle_frame_with_touch(
+                &input_at(9_000, &[(EV_REL, REL_X, 3)]),
+                &mut |_| Ok(()),
+                &mut |event| {
+                    touches.push(event);
+                    Ok(())
+                },
+            )
+            .unwrap();
+        let first = match *touches.last().unwrap() {
+            TouchDragEvent::Move(position) => position,
+            _ => unreachable!(),
+        };
+
+        // Frame 10_000 us: below the 240 Hz interval, so the emission is
+        // deferred; the button edge in the same frame triggers an extra
+        // flush that previously re-consumed the still-pending delta.
+        engine
+            .handle_frame_with_touch(
+                &input_at(10_000, &[(EV_REL, REL_X, 4), (EV_KEY, BTN_LEFT, 1)]),
+                &mut |_| Ok(()),
+                &mut |event| {
+                    touches.push(event);
+                    Ok(())
+                },
+            )
+            .unwrap();
+        // Frame 13_167 us: past the interval; the accumulated queue holds
+        // exactly one filtered sample of 4 counts, not two.
+        engine
+            .handle_frame_with_touch(
+                &input_at(13_167, &[(EV_REL, REL_X, 5)]),
+                &mut |_| Ok(()),
+                &mut |event| {
+                    touches.push(event);
+                    Ok(())
+                },
+            )
+            .unwrap();
+
+        let moves = touches
+            .iter()
+            .filter_map(|event| match event {
+                TouchDragEvent::Move(position) => Some(*position),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(moves.len(), 2);
+        let total_normalized_delta = moves[1][0] - first[0];
+        assert!(
+            (total_normalized_delta - 9.0 / 1920.0).abs() < 0.000001,
+            "motion preceding a button edge must be counted exactly once, got {}",
+            total_normalized_delta
+        );
     }
 
     #[test]

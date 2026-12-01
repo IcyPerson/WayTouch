@@ -17,12 +17,26 @@ sys.path.insert(0, str(ROOT / "gui"))
 from waytouch import WayTouchBackend  # noqa: E402
 
 PROFILE = ROOT / "profiles" / "default.json"
-INPUTS = [
-    "/dev/input/by-path/platform-i8042-serio-0-event-kbd",
-    "/dev/input/by-id/usb-15ca_USB_Optical_Mouse-event-mouse",
-    "/dev/input/event5",
-    "/dev/input/by-path/platform-AMDI0010:03-event-mouse",
-]
+
+
+def _profile_inputs() -> list[str]:
+    """Read the device list from the live profile.
+
+    Hardcoded paths from one developer's machine made this test fail with
+    FileNotFoundError on any other host; the profile already names exactly
+    the devices the controller will grab.
+    """
+    data = json.loads(PROFILE.read_text(encoding="utf-8"))
+    devices = data.get("devices", {})
+    return [
+        path
+        for group in ("keyboard", "mouse", "suppress")
+        for path in devices.get(group, [])
+        if isinstance(path, str)
+    ]
+
+
+INPUTS = _profile_inputs()
 EVIOCGRAB = 0x40044590
 
 app = QCoreApplication([])

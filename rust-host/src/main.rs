@@ -549,6 +549,12 @@ struct Client {
 impl Client {
     fn connect() -> io::Result<Self> {
         let mut stream = TcpStream::connect(ADDRESS)?;
+        // Timeouts must cover the handshake: a server that accepts the TCP
+        // connection but stalls before replying would otherwise hang the
+        // AUTH read forever (the same rule the layout, cursor, and mouse
+        // transports already follow).
+        stream.set_write_timeout(Some(Duration::from_secs(2)))?;
+        stream.set_read_timeout(Some(Duration::from_secs(5)))?;
         crate::auth::authenticate(&mut stream)?;
         Self::from_authenticated_stream(stream)
     }

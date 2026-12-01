@@ -64,51 +64,61 @@ internal object LayoutConfigServer {
 
     private fun handle(socket: Socket) {
         socket.use { client ->
-            client.tcpNoDelay = true
-            client.soTimeout = 750
-            if (!IpcAuth.authenticate(client)) return
-            // Persistent authenticated host connection. A bounded idle timeout
-            // lets dead peers release their worker; the host reconnects on EOF.
-            client.soTimeout = 5000
-            val input = BufferedInputStream(client.getInputStream(), 16 * 1024)
-            val output = client.getOutputStream()
-            while (true) {
-                val line = try {
-                    readBoundedLine(input, MAX_LINE_BYTES)
-                } catch (_: java.net.SocketTimeoutException) {
-                    break
-                } ?: break
-                if (line == "PING") {
-                    writeReply(output, "PONG")
-                    continue
-                }
-                val reply = try {
-                    when {
-                        line == "GET" -> {
-                            val state = currentState
-                            if (state == null) "NONE"
-                            else JSONObject()
-                                .put("revision", state.revision)
-                                .put("layout", JSONObject(state.layout))
-                                .toString()
-                        }
-                        line == "DISPLAY" -> {
-                            val display = TouchInjector.displayInfo()
-                            JSONObject()
-                                .put("width", display.width)
-                                .put("height", display.height)
-                                .put("rotation", display.rotation)
-                                .toString()
-                        }
-                        line.startsWith("SET ") -> applyAndroidEdit(line)
-                        line.startsWith("SYNC ") -> applyLinuxSync(line)
-                        line.startsWith("SEED ") -> seedInitialLayout(line)
-                        else -> "ERR unknown command"
+            try {
+                client.tcpNoDelay = true
+                client.soTimeout = 750
+                if (!IpcAuth.authenticate(client)) return
+                // Persistent authenticated host connection. A bounded idle timeout
+                // lets dead peers release their worker; the host reconnects on EOF.
+                // The Rust layout client only sends its keepalive after 5 s of
+                // idle, so the timeout must stay strictly above that interval
+                // or every idle period ends in a predictable disconnect.
+                client.soTimeout = 15000
+                val input = BufferedInputStream(client.getInputStream(), 16 * 1024)
+                val output = client.getOutputStream()
+                while (true) {
+                    val line = try {
+                        readBoundedLine(input, MAX_LINE_BYTES)
+                    } catch (_: java.net.SocketTimeoutException) {
+                        break
+                    } ?: break
+                    if (line == "PING") {
+                        writeReply(output, "PONG")
+                        continue
                     }
-                } catch (error: Exception) {
-                    "ERR " + (error.message ?: "invalid request").replace('\n', ' ')
+                    val reply = try {
+                        when {
+                            line == "GET" -> {
+                                val state = currentState
+                                if (state == null) "NONE"
+                                else JSONObject()
+                                    .put("revision", state.revision)
+                                    .put("layout", JSONObject(state.layout))
+                                    .toString()
+                            }
+                            line == "DISPLAY" -> {
+                                val display = TouchInjector.displayInfo()
+                                JSONObject()
+                                    .put("width", display.width)
+                                    .put("height", display.height)
+                                    .put("rotation", display.rotation)
+                                    .toString()
+                            }
+                            line.startsWith("SET ") -> applyAndroidEdit(line)
+                            line.startsWith("SYNC ") -> applyLinuxSync(line)
+                            line.startsWith("SEED ") -> seedInitialLayout(line)
+                            else -> "ERR unknown command"
+                        }
+                    } catch (error: Exception) {
+                        "ERR " + (error.message ?: "invalid request").replace('\n', ' ')
+                    }
+                    writeReply(output, reply)
                 }
-                writeReply(output, reply)
+            } catch (error: Exception) {
+                // EOF mid-line, oversized requests, a removed token file or a
+                // broken pipe must not escape the pool runnable as an uncaught
+                // exception (the sibling servers already follow this pattern).
+                System.err.println("WTCH layout client failed: $error")
             }
         }
     }
@@ -204,7 +214,7 @@ internal object LayoutConfigServer {
             for (name in listOf("up", "left", "down", "right")) {
                 val code = keys.getInt(name)
                 require(code in 0..767 && !reservedKeys.contains(code) && movementCodes.add(code)) {
-                    "movement keys must be unique and cannot use Ctrl, Alt, Escape or reserved F2"
+                    "movement keys must be unique and cannot use Ctrl, Alt, Escape or reserved F1/F2/F3"
                 }
                 cleanKeys.put(name, code)
             }
@@ -293,7 +303,12 @@ internal object LayoutConfigServer {
             .put("revision", state.revision)
             .put("layout", JSONObject(state.layout))
             .toString()
-        val temp = File(parent, stateFile.name + ".tmp")
+        // /data/local/tmp is world-writable: a predictable ".tmp" name opened
+        // with a plain FileOutputStream follows a pre-planted symlink and is
+        // created world-readable. createTempFile in the same directory is
+        // created atomically (O_EXCL) with an unpredictable name and 0600
+        // permissions, and the same-directory rename stays atomic.
+        val temp = File.createTempFile(stateFile.name + ".", ".tmp", parent)
         try {
             FileOutputStream(temp).use { stream ->
                 stream.write(envelope.toByteArray(Charsets.UTF_8))

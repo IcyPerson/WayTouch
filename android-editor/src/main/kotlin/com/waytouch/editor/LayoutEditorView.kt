@@ -163,6 +163,18 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
     private var pickerAllOptions = emptyList<TriggerOption>()
     private var movementKeysRect = RectF()
     private var triggerPickerOpen = false
+    // Set by the editor service while a save request is in flight: the layout
+    // snapshot has already been taken, so any further mutation would be lost
+    // when the overlay closes, and a drag during serialization used to risk
+    // ConcurrentModificationException. Touches are consumed but ignored.
+    var inputFrozen: Boolean = false
+        set(value) {
+            field = value
+            if (value) {
+                dragging = false
+                panning = false
+            }
+        }
     private var selected = Int.MIN_VALUE
     private var selectedName = "WASD"
     private var dragging = false
@@ -983,7 +995,10 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
     }
 
     private fun editMovementKeys() {
-        val reservedSystemKeys = setOf(1, 29, 56, 59, 60, 97, 100)
+        // Must match the server's reserved set (LayoutConfigServer): F1, F2 and
+        // F3 are controller hotkeys, and offering them here made the server
+        // reject the whole SET after the user picked one.
+        val reservedSystemKeys = setOf(1, 29, 56, 59, 60, 61, 97, 100)
         val currentCodes = listOf(layout.upKey, layout.leftKey, layout.downKey, layout.rightKey)
         val actionCodes = layout.buttons.filter { it.source == "key" }.map { it.code }.toSet()
         val options = (
@@ -1284,6 +1299,13 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (inputFrozen) {
+            // A save is in flight and the snapshot is already taken; consume
+            // the gesture so it cannot mutate the layout afterwards.
+            dragging = false
+            panning = false
+            return true
+        }
         scaleDetector.onTouchEvent(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {

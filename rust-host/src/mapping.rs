@@ -595,6 +595,7 @@ impl TouchMapper {
         ];
         let movement_set = movement_codes.into_iter().collect::<HashSet<_>>();
         if movement_set.len() != 4
+            || movement_set.iter().any(|code| *code > 767)
             || movement_set
                 .iter()
                 .any(|code| RESERVED_EMERGENCY_CODES.contains(code))
@@ -1297,6 +1298,42 @@ mod tests {
         assert!(mapper.apply_layout(invalid, &mut send).is_err());
         assert_eq!(mapper.profile.movement.center, [0.22, 0.72]);
         assert_eq!(mapper.profile.buttons[0].position, [0.75, 0.82]);
+    }
+
+    #[test]
+    fn android_layout_rejects_out_of_range_movement_keys_before_persisting() {
+        // A movement key above 767 passes serde but is rejected by
+        // Profile::validate(); accepting it here would poison the persisted
+        // profile and make every later start fail.
+        let mut mapper = TouchMapper::new(profile());
+        let poisoned: LayoutSnapshot = serde_json::from_value(serde_json::json!({
+            "movement": {
+                "center": [0.22, 0.72],
+                "radius": 0.09,
+                "keys": { "up": 60000, "left": 30, "down": 31, "right": 32 }
+            },
+            "buttons": []
+        }))
+        .unwrap();
+        let (_, mut send) = capture();
+        assert!(mapper.apply_layout(poisoned, &mut send).is_err());
+        assert_eq!(
+            mapper.profile.movement.keys.up,
+            KeyCode::KEY_W.0,
+            "rejected layout must not modify the movement keys"
+        );
+
+        // The same guard as Profile::validate for duplicates and reserved codes.
+        let duplicated: LayoutSnapshot = serde_json::from_value(serde_json::json!({
+            "movement": {
+                "center": [0.22, 0.72],
+                "radius": 0.09,
+                "keys": { "up": 30, "left": 30, "down": 31, "right": 32 }
+            },
+            "buttons": []
+        }))
+        .unwrap();
+        assert!(mapper.apply_layout(duplicated, &mut send).is_err());
     }
 
     #[test]

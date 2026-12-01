@@ -4,4 +4,7 @@ WAYTOUCH_KOTLIN_VERSION="2.4.21"
 WAYTOUCH_ANDROID_PLATFORM="37.0"
 WAYTOUCH_BUILD_TOOLS="36.0.0"
 WAYTOUCH_R8_VERSION="9.1.41"
+# SHA-256 of the r8lib.jar at the version above, computed from the official
+# Google storage release so a tampered or truncated download fails the build.
+WAYTOUCH_R8_SHA256="d59fd705147fdfb129af1a6ace5009b2945842ae282dfd9889c7205003311ec9"
 WAYTOUCH_PYSIDE6_VERSION="6.12.0"

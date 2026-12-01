@@ -326,8 +326,20 @@ class WayTouchBackend(QObject):
     @staticmethod
     def _ensure_profile_defaults(data: dict[str, Any]) -> None:
         """Add optional professional mouse/cursor defaults without replacing user values."""
-        mouse = data.setdefault("mouse", {})
-        cursor = mouse.setdefault("cursor", {})
+        # A hand-edited profile may store an array, string or null where an
+        # object is expected; setdefault would then raise AttributeError far
+        # away from the loader. Reject such shapes here with a clear message.
+        def as_object(parent: dict[str, Any], key: str) -> dict[str, Any]:
+            value = parent.setdefault(key, {})
+            if not isinstance(value, dict):
+                raise ValueError(
+                    f"Profile field '{key}' must be a JSON object, got "
+                    f"{type(value).__name__}."
+                )
+            return value
+
+        mouse = as_object(data, "mouse")
+        cursor = as_object(mouse, "cursor")
         for key, value in {
             "enabled": True,
             "style": "crosshair",
@@ -337,7 +349,7 @@ class WayTouchBackend(QObject):
         }.items():
             cursor.setdefault(key, value)
 
-        look = mouse.setdefault("look", {})
+        look = as_object(mouse, "look")
         for key, value in {
             "enabled": True,
             "mode": "touch_drag",
@@ -353,7 +365,7 @@ class WayTouchBackend(QObject):
             "edge_recenter": True,
         }.items():
             look.setdefault(key, value)
-        acceleration = look.setdefault("acceleration", {})
+        acceleration = as_object(look, "acceleration")
         for key, value in {
             "enabled": False,
             "threshold": 1.2,
@@ -371,7 +383,7 @@ class WayTouchBackend(QObject):
             self._profile = data
             self._profile.setdefault("layout_revision", 0)
             self._append_log(f"Profile loaded: {self._profile_path}")
-        except (OSError, json.JSONDecodeError, ValueError) as exc:
+        except (OSError, json.JSONDecodeError, ValueError, AttributeError, TypeError) as exc:
             self._profile = {}
             self._append_log(f"PROFILE LOAD ERROR: {exc}")
 
@@ -403,14 +415,16 @@ class WayTouchBackend(QObject):
             data = json.loads(path.read_text(encoding="utf-8"))
             if not isinstance(data, dict):
                 raise ValueError("Profile root must be a JSON object.")
-        except (OSError, json.JSONDecodeError, ValueError) as exc:
+            self._ensure_profile_defaults(data)
+            data.setdefault("layout_revision", 0)
+        except (OSError, json.JSONDecodeError, ValueError, AttributeError, TypeError) as exc:
             self._set_status(f"Profile load failed: {exc}")
             self._append_log(f"PROFILE LOAD ERROR: {exc}")
             return False
 
+        # Commit the new state only after the whole load has succeeded, so a
+        # rejected profile cannot leave a new path/name paired with stale data.
         self._profile_path = path
-        self._ensure_profile_defaults(data)
-        data.setdefault("layout_revision", 0)
         self._profile = data
         self._set_dirty(False)
         self._layout_dirty = False

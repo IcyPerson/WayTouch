@@ -37,6 +37,22 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Cache project toolchains and Rust build
+        # make setup downloads the ~90 MB pinned Kotlin compiler and the R8
+        # jar into .tools/ and ~/.cache/waytouch; cargo builds all
+        # dependencies three times (test, clippy, release). Caching both cuts
+        # several minutes off every run.
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust-host/target
+            .tools
+            ~/.cache/waytouch
+          key: waytouch-${{ runner.os }}-rust-${{ hashFiles('rust-host/Cargo.lock', 'scripts/build-versions.sh') }}
+          restore-keys: waytouch-${{ runner.os }}-rust-
+
       - name: Install Linux Qt runtime libraries
         run: |
           sudo apt-get update

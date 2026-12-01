@@ -785,12 +785,16 @@ class EditorService : Service(), LayoutEditorCallbacks {
         }
         if (saveInProgress) return
         saveInProgress = true
-        // Android forbids socket I/O on the UI thread. Keep drawing responsive while
-        // the small loopback SET request is performed on a worker thread.
+        // The snapshot is taken on the UI thread, so the worker cannot observe
+        // a half-dragged layout. Block further overlay input while the SET
+        // request runs: edits during the save window would mutate `layout`
+        // after the snapshot and be silently discarded when the editor closes.
+        editorView?.inputFrozen = true
         Thread({
             val savedRevision = saveLayout(layoutJson)
             Handler(Looper.getMainLooper()).post {
                 saveInProgress = false
+                editorView?.inputFrozen = false
                 if (savedRevision == null) {
                     Toast.makeText(
                         applicationContext,

@@ -55,5 +55,3 @@ venv/
 .env.*
 !.env.example
 /.openidea/
-/.editorconfig
-/.gitignore
