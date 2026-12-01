@@ -245,7 +245,11 @@ assert "setAxisValue(MotionEvent.AXIS_HSCROLL, 0f)" in touch_injector_source
 assert "ACK_MAGIC_BYTES" in touch_injector_source
 assert "client.soTimeout = 10_000" in mouse_server_source
 assert "receiver.recv_timeout(Duration::from_secs(3))" in mouse_transport_source
-assert "position_query_frame(last_buttons)" in mouse_transport_source
+assert "position_query_frame(restore_state)" in mouse_transport_source
+assert "MAX_PENDING_TRANSITIONS: usize = 256" in mouse_transport_source
+assert "enqueue_offline_transition" in mouse_transport_source
+assert "requeue_failed_transition" in mouse_transport_source
+assert "updates_button_snapshot" in mouse_transport_source
 assert "wire_axis(frame.relative_x, 8192.0)" in mouse_transport_source
 assert "wire_axis(frame.vertical_scroll, 1000.0)" in mouse_transport_source
 assert "getSharedPreferences" not in main_report
