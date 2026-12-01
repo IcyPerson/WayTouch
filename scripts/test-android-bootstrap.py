@@ -21,7 +21,16 @@ assert main_activity is not None and main_activity.get(A + "exported") == "true"
 
 bootstrap_source = (ROOT / "android-editor/src/main/kotlin/com/waytouch/editor/BootstrapActivity.kt").read_text()
 main_source = (ROOT / "android-editor/src/main/kotlin/com/waytouch/editor/MainActivity.kt").read_text()
-service_source = (ROOT / "android-editor/src/main/kotlin/com/waytouch/editor/EditorService.kt").read_text()
+editor_source_dir = ROOT / "android-editor/src/main/kotlin/com/waytouch/editor"
+service_source = "\n".join(
+    (editor_source_dir / name).read_text(encoding="utf-8")
+    for name in (
+        "EditorService.kt",
+        "LayoutEditorView.kt",
+        "CursorOverlayView.kt",
+        "EditorModels.kt",
+    )
+)
 start_script = (ROOT / "scripts/start-server.sh").read_text()
 touch_server = (ROOT / "android-server/src/main/kotlin/com/waytouch/Server.kt").read_text()
 mouse_server = (ROOT / "android-server/src/main/kotlin/com/waytouch/MouseInputServer.kt").read_text()
@@ -80,7 +89,7 @@ assert "private fun redoLastChange()" in service_source
 assert "redoHistory.add(layout.toJson())" in service_source
 assert "undoHistory.size > 50" in service_source
 assert "redoHistory.clear()" in service_source
-assert "private fun testEditorInGame(view: LayoutEditorView)" in service_source
+assert "override fun testEditorInGame(view: LayoutEditorView)" in service_source
 assert "mainHandler.postDelayed(restore, 5_000L)" in service_source
 assert "testRestoreRunnable?.let(mainHandler::removeCallbacks)" in service_source
 assert "createEditorLayoutParams()" in service_source
