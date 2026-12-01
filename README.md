@@ -2,7 +2,7 @@
 
 **Map a Linux keyboard and mouse to touch controls and mouse input in Waydroid.**
 
-[فارسی](README.fa.md) · [Contributing](CONTRIBUTING.md)
+[فارسی](README.fa.md) · [Contributing](CONTRIBUTING.md) · [Product readiness](docs/PRODUCTIZATION_ROADMAP.md) · [Changelog](CHANGELOG.md)
 
 WayTouch lets you control Android apps in Waydroid with the keyboard and mouse connected to your Linux computer. The Rust host reads Linux input events and sends mapped actions to an Android service. A Qt desktop app manages devices and profiles; the Android editor lets you arrange the on-screen controls.
 

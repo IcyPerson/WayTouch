@@ -2,6 +2,8 @@ package com.waytouch.editor
 
 import android.app.Activity
 import android.content.Intent
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -20,9 +22,14 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class MainActivity : Activity() {
     private lateinit var permissionButton: Button
+    private lateinit var notificationSettingsButton: Button
+    private lateinit var diagnosticsButton: Button
     private lateinit var startButton: Button
     private lateinit var permissionSummary: TextView
     private lateinit var notificationSummary: TextView
@@ -38,6 +45,12 @@ class MainActivity : Activity() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     @Volatile private var statusGeneration = 0
+    @Volatile private var lastSessionPresent = false
+    @Volatile private var lastLayoutReady = false
+    @Volatile private var lastCursorReady = false
+    @Volatile private var lastMouseReady = false
+    @Volatile private var lastProbeAt: Long? = null
+    private var appVersionName = "Unknown"
 
     private data class StatusRow(
         val dot: View,
@@ -179,6 +192,11 @@ class MainActivity : Activity() {
             this, getString(R.string.overlay_permission), EditorUi.ButtonStyle.SECONDARY
         ) { requestOverlayPermission() }
         permissions.addView(permissionButton, LinearLayout.LayoutParams(-1, -2))
+        permissions.addView(space(8))
+        notificationSettingsButton = EditorUi.button(
+            this, getString(R.string.notification_settings), EditorUi.ButtonStyle.SECONDARY
+        ) { requestNotificationSettings() }
+        permissions.addView(notificationSettingsButton, LinearLayout.LayoutParams(-1, -2))
         page.addView(permissions, cardParams())
         page.addView(space(20))
 
@@ -228,7 +246,19 @@ class MainActivity : Activity() {
             this, getString(R.string.refresh_status), EditorUi.ButtonStyle.SECONDARY
         ) { refreshConnectionStatus() }
         page.addView(refresh, LinearLayout.LayoutParams(-1, -2))
+        page.addView(space(8))
+        diagnosticsButton = EditorUi.button(
+            this, getString(R.string.copy_diagnostics), EditorUi.ButtonStyle.TERTIARY
+        ) { copyDiagnostics() }
+        page.addView(diagnosticsButton, LinearLayout.LayoutParams(-1, -2))
         page.addView(space(14))
+        page.addView(EditorUi.text(
+            this, getString(R.string.diagnostics_privacy_note), 10.5f, EditorUi.SUBTLE
+        ).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(10), 0, dp(10), 0)
+        })
+        page.addView(space(12))
         page.addView(EditorUi.text(
             this, getString(R.string.notification_help), 12f, EditorUi.SUBTLE
         ).apply {
@@ -341,16 +371,18 @@ class MainActivity : Activity() {
             if (notifications) EditorUi.SUCCESS else EditorUi.WARNING
         )
         permissionButton.visibility = if (overlay) View.GONE else View.VISIBLE
-        startButton.isEnabled = overlay
-        startButton.alpha = if (overlay) 1f else 0.48f
+        notificationSettingsButton.visibility = if (notifications) View.GONE else View.VISIBLE
+        val canStart = overlay && notifications
+        startButton.isEnabled = canStart
+        startButton.alpha = if (canStart) 1f else 0.48f
 
-        val versionName = try {
+        appVersionName = try {
             @Suppress("DEPRECATION")
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "2.1.1"
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "Unknown"
         } catch (_: Exception) {
-            "2.1.1"
+            "Unknown"
         }
-        version.text = getString(R.string.status_version, versionName, Build.VERSION.SDK_INT)
+        version.text = getString(R.string.status_version, appVersionName, Build.VERSION.SDK_INT)
     }
 
     private fun refreshConnectionStatus() {
@@ -378,6 +410,11 @@ class MainActivity : Activity() {
 
             mainHandler.post {
                 if (isFinishing || generation != statusGeneration) return@post
+                lastProbeAt = System.currentTimeMillis()
+                lastSessionPresent = token != null
+                lastLayoutReady = layoutReady
+                lastCursorReady = cursorReady
+                lastMouseReady = mouseReady
                 if (token == null) {
                     connectionHeadline.text = getString(R.string.session_missing)
                     connectionHeadline.setTextColor(EditorUi.WARNING)
@@ -457,6 +494,24 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun requestNotificationSettings() {
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        } else {
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                .setData(Uri.parse("package:" + packageName))
+        }
+        try {
+            startActivity(intent)
+        } catch (_: Exception) {
+            startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                    .setData(Uri.parse("package:" + packageName))
+            )
+        }
+    }
+
     private fun requestOverlayPermission() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
             val intent = Intent(
@@ -468,6 +523,43 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun buildDiagnosticReport(): String {
+        val notifications = getSystemService(android.app.NotificationManager::class.java)
+            .areNotificationsEnabled()
+        val checkedAt = lastProbeAt?.let {
+            SimpleDateFormat("yyyy-MM-dd HH:mm:ss z", Locale.US).format(Date(it))
+        } ?: "not checked"
+        val device = (Build.MANUFACTURER + " " + Build.MODEL)
+            .replace("\n", " ")
+            .replace("\r", " ")
+            .trim()
+        return listOf(
+            "WayTouch diagnostic report",
+            "app_version=" + appVersionName,
+            "android_release=" + Build.VERSION.RELEASE,
+            "android_sdk=" + Build.VERSION.SDK_INT,
+            "device=" + device,
+            "overlay_permission=" + Settings.canDrawOverlays(this),
+            "notifications_enabled=" + notifications,
+            "host_session_token=" + (if (lastSessionPresent) "cached" else "not cached"),
+            "layout_channel=" + (if (lastLayoutReady) "online" else "offline or unverified"),
+            "cursor_channel=" + (if (lastCursorReady) "online" else "offline or unverified"),
+            "mouse_channel=" + (if (lastMouseReady) "online" else "offline or unverified"),
+            "touch_channel=not probed (exclusive input stream)",
+            "last_health_check=" + checkedAt,
+            "ipc_token=omitted",
+            "profile_data=omitted"
+        ).joinToString("\n")
+    }
+
+    private fun copyDiagnostics() {
+        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(
+            ClipData.newPlainText("WayTouch diagnostics", buildDiagnosticReport())
+        )
+        Toast.makeText(this, getString(R.string.diagnostics_copied), Toast.LENGTH_SHORT).show()
+    }
+
     private fun startEditorService() {
         if (!Settings.canDrawOverlays(this)) {
             Toast.makeText(
@@ -476,6 +568,15 @@ class MainActivity : Activity() {
                 Toast.LENGTH_LONG
             ).show()
             requestOverlayPermission()
+            return
+        }
+        val notifications = getSystemService(android.app.NotificationManager::class.java)
+            .areNotificationsEnabled()
+        if (!notifications) {
+            Toast.makeText(
+                this, getString(R.string.notification_permission_required), Toast.LENGTH_LONG
+            ).show()
+            requestNotificationSettings()
             return
         }
         val intent = Intent(this, EditorService::class.java)
