@@ -165,21 +165,21 @@ jobs:
           )
 
           {
-            printf '## WayTouch %s\\n\\n' "$GITHUB_REF_NAME"
-            printf '%s\\n' \
+            printf '## WayTouch %s\n\n' "$GITHUB_REF_NAME"
+            printf '%s\n' \
               '- **Linux x86_64 AppImage:** `WayTouch-x86_64.AppImage` (self-contained desktop application)' \
               '- Native host: `waytouch-host-linux-x86_64`' \
               '- Android service DEX: `waytouch-server.dex`' \
               "- Android editor: \`$ANDROID_ASSET_NAME\`" \
               '- SHA-256 checksums: `SHA256SUMS`'
-            printf '\\n'
+            printf '\n'
             if [[ "$ANDROID_SIGNING_MODE" == "release" ]]; then
-              printf '%s\\n' 'The Android editor APK is signed with the configured release keystore.'
+              printf '%s\n' 'The Android editor APK is signed with the configured release keystore.'
             else
-              printf '%s\\n' '**Android APK signing:** debug key (testing / fresh installs). Configure the four `WAYTOUCH_RELEASE_*` repository secrets for stable, upgrade-safe release signing.'
+              printf '%s\n' '**Android APK signing:** debug key (testing / fresh installs). Configure the four `WAYTOUCH_RELEASE_*` repository secrets for stable, upgrade-safe release signing.'
             fi
-            printf '\\n'
-            printf '%s\\n' 'The AppImage bundles the Qt desktop UI, Rust input host, Android service DEX and editor APK. It keeps editable profiles in `~/.config/waytouch/profiles` and state/token files in `~/.local/state/waytouch`. Waydroid and ADB remain system dependencies.'
+            printf '\n'
+            printf '%s\n' 'The AppImage bundles the Qt desktop UI, Rust input host, Android service DEX and editor APK. It keeps editable profiles in `~/.config/waytouch/profiles` and state/token files in `~/.local/state/waytouch`. Waydroid and ADB remain system dependencies.'
           } > dist/RELEASE-NOTES.md
 
       - name: Upload release bundle as a workflow artifact
