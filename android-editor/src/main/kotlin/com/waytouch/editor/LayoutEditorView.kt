@@ -19,6 +19,7 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.SystemClock
 import android.os.Looper
@@ -31,6 +32,7 @@ import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
 import android.widget.ArrayAdapter
 import android.widget.EditText
@@ -61,14 +63,19 @@ import kotlin.math.round
 import kotlin.math.sqrt
 
 internal interface LayoutEditorCallbacks {
-    fun finishEditor(save: Boolean, layout: EditorLayout)
-    fun testEditorInGame(view: LayoutEditorView)
+    fun finishEditor(save: Boolean, layoutJson: String)
+    fun testEditorInGame()
     fun populateDisplaySize(target: Point)
 }
+
+private const val TAG = "WayTouchLayoutEditor"
 
 internal class LayoutEditorView(private val hostContext: Context, private val callbacks: LayoutEditorCallbacks, private val layout: EditorLayout) : View(hostContext) {
     init {
         isClickable = true
+        isFocusable = true
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        contentDescription = "ویرایشگر چیدمان WayTouch؛ ابزارها از طریق اقدامات دسترس‌پذیری قابل اجرا هستند."
         layoutDirection = View.LAYOUT_DIRECTION_RTL
         systemUiVisibility = SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
             SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
@@ -149,7 +156,7 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
     private val pickerRects = mutableListOf<RectF>()
     private var pickerOptions = emptyList<TriggerOption>()
     private var pickerPage = 0
-    private val pickerPageSize = 20
+    private val pickerPageSize: Int get() = if (width < dp(520f)) 15 else 20
     private var pickerPreviousRect = RectF()
     private var pickerNextRect = RectF()
     private var pickerSearchRect = RectF()
@@ -275,7 +282,7 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
 
     private fun confirmCancel() {
         if (layout.toJson() == originalLayoutJson) {
-            callbacks.finishEditor(false, layout)
+            callbacks.finishEditor(false, layout.toJson())
             return
         }
         val dialog = AlertDialog.Builder(hostContext)
@@ -283,7 +290,7 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
             .setMessage("تغییراتی که ذخیره نکرده‌اید حذف شوند؟")
             .setNegativeButton("ادامهٔ ویرایش", null)
             .setPositiveButton("دور انداختن تغییرات") { _, _ ->
-                callbacks.finishEditor(false, layout)
+                callbacks.finishEditor(false, layout.toJson())
             }
             .create()
         dialog.setCanceledOnTouchOutside(true)
@@ -350,27 +357,41 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
     override fun onDraw(canvas: Canvas) {
         // Keep the game visible beneath the editor while catching touches for positioning.
         canvas.drawColor(Color.argb(132, 4, 9, 16))
-        val headerPanel = RectF(dp(12f), dp(12f), width - dp(12f), dp(82f))
+        val headerPanel = RectF(dp(12f), dp(10f), width - dp(12f), dp(70f))
 
-        var toolbarRight = width - dp(22f)
-        val toolbarWidth = dp(50f)
-        val toolbarGap = dp(3f)
-        fun toolbarRect(): RectF {
-            val rect = RectF(toolbarRight - toolbarWidth, dp(18f), toolbarRight, dp(66f))
-            toolbarRight -= toolbarWidth + toolbarGap
-            return rect
+        // Toolbar switches from a single row to a compact two-row grid on
+        // narrow displays. Every action remains visible on portrait phones.
+        val toolbarInset = dp(12f)
+        val toolbarGap = dp(5f)
+        val toolbarButtonHeight = dp(42f)
+        val toolbarTop = dp(80f)
+        val toolbarAvailableWidth = (width - toolbarInset * 2).coerceAtLeast(dp(180f))
+        val preferredCellWidth = dp(50f)
+        val toolbarColumns = min(
+            11,
+            (((toolbarAvailableWidth + toolbarGap) / (preferredCellWidth + toolbarGap))
+                .toInt()).coerceAtLeast(4)
+        )
+        val toolbarCellWidth =
+            (toolbarAvailableWidth - toolbarGap * (toolbarColumns - 1)) / toolbarColumns
+        fun toolbarRect(index: Int): RectF {
+            val row = index / toolbarColumns
+            val column = index % toolbarColumns
+            val right = width.toFloat() - toolbarInset - column * (toolbarCellWidth + toolbarGap)
+            val top = toolbarTop + row * (toolbarButtonHeight + toolbarGap)
+            return RectF(right - toolbarCellWidth, top, right, top + toolbarButtonHeight)
         }
-        addKeyRect = toolbarRect()
-        addMouseRect = toolbarRect()
-        editRect = toolbarRect()
-        removeRect = toolbarRect()
-        moveRect = toolbarRect()
-        gridRect = toolbarRect()
-        zoomInRect = toolbarRect()
-        zoomOutRect = toolbarRect()
-        zoomResetRect = toolbarRect()
-        renameRect = toolbarRect()
-        movementKeysRect = toolbarRect()
+        addKeyRect = toolbarRect(0)
+        addMouseRect = toolbarRect(1)
+        editRect = toolbarRect(2)
+        removeRect = toolbarRect(3)
+        moveRect = toolbarRect(4)
+        gridRect = toolbarRect(5)
+        zoomInRect = toolbarRect(6)
+        zoomOutRect = toolbarRect(7)
+        zoomResetRect = toolbarRect(8)
+        renameRect = toolbarRect(9)
+        movementKeysRect = toolbarRect(10)
         val selectionVisible = selected != Int.MIN_VALUE && !triggerPickerOpen
         val displayWidth = cachedDisplayWidth.takeIf { it > 0 }
             ?: resources.displayMetrics.widthPixels
@@ -432,15 +453,15 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
         paint.style = Paint.Style.FILL
         paint.color = WayTouchDesign.TEXT
         paint.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        paint.textSize = dp(19f)
-        canvas.drawText("WayTouch · ویرایش چیدمان", dp(28f), dp(43f), paint)
+        paint.textSize = dp(18f)
+        canvas.drawText("WayTouch · ویرایش چیدمان", dp(28f), dp(37f), paint)
         paint.color = WayTouchDesign.TEXT_MUTED
         paint.typeface = Typeface.DEFAULT
         paint.textSize = dp(11f)
         canvas.drawText(
             "صفحه ${displayWidth}×${displayHeight} · برای جابه‌جایی بکشید · " +
                 "بزرگ‌نمایی با دو انگشت · " + selectedName,
-            dp(28f), dp(64f), paint
+            dp(28f), dp(57f), paint
         )
 
         drawToolbarButton(canvas, addKeyRect, "+کلید", Color.rgb(37, 117, 156))
@@ -460,7 +481,7 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
 
         val footerTop = height - dp(66f)
         paint.color = WayTouchDesign.PANEL
-        val footerPanel = RectF(dp(12f), footerTop, width - dp(12f), height - dp(12f))
+        val footerPanel = RectF(dp(12f), footerTop, width - dp(12f), height - dp(10f))
         canvas.drawRoundRect(footerPanel, dp(16f), dp(16f), paint)
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = dp(1f)
@@ -468,22 +489,24 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
         canvas.drawRoundRect(footerPanel, dp(16f), dp(16f), paint)
         paint.style = Paint.Style.FILL
 
-        val footerButtonTop = footerTop + dp(4f)
-        val footerButtonBottom = height - dp(14f)
+        val footerButtonTop = footerTop + dp(5f)
+        val footerButtonBottom = height - dp(16f)
+        val footerGap = dp(5f)
+        val footerWidth = (width - dp(40f) - footerGap * 4) / 5f
         var footerRight = width - dp(20f)
-        fun footerButton(buttonWidth: Float): RectF {
+        fun footerButton(): RectF {
             val rect = RectF(
-                footerRight - buttonWidth, footerButtonTop,
+                footerRight - footerWidth, footerButtonTop,
                 footerRight, footerButtonBottom
             )
-            footerRight -= buttonWidth + dp(7f)
+            footerRight -= footerWidth + footerGap
             return rect
         }
-        saveRect = footerButton(dp(96f))
-        cancelRect = footerButton(dp(82f))
-        redoRect = footerButton(dp(82f))
-        undoRect = footerButton(dp(82f))
-        testRect = footerButton(dp(88f))
+        saveRect = footerButton()
+        cancelRect = footerButton()
+        redoRect = footerButton()
+        undoRect = footerButton()
+        testRect = footerButton()
 
         drawToolbarButton(canvas, saveRect, "ذخیره", WayTouchDesign.ACCENT_DARK)
         drawToolbarButton(canvas, cancelRect, "لغو", Color.rgb(46, 66, 84))
@@ -502,57 +525,37 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
         if (selectionVisible) {
             val panelLeft = dp(14f)
             val panelRight = width - dp(14f)
-            val panelTop = footerTop - dp(78f)
+            val panelTop = footerTop - dp(112f)
             val panelBottom = footerTop - dp(6f)
             selectionPanelRect = RectF(panelLeft, panelTop, panelRight, panelBottom)
             paint.color = WayTouchDesign.PANEL_ALT
-            canvas.drawRoundRect(selectionPanelRect, dp(14f), dp(14f), paint)
+            canvas.drawRoundRect(selectionPanelRect, dp(16f), dp(16f), paint)
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = dp(1f)
             paint.color = WayTouchDesign.STROKE
-            canvas.drawRoundRect(selectionPanelRect, dp(14f), dp(14f), paint)
+            canvas.drawRoundRect(selectionPanelRect, dp(16f), dp(16f), paint)
             paint.style = Paint.Style.FILL
 
-            val controlSize = dp(48f)
-            val controlGap = dp(6f)
-            var controlLeft = panelLeft + dp(10f)
-            fun sheetControl(buttonWidth: Float): RectF {
-                val rect = RectF(
-                    controlLeft, panelTop + dp(12f),
-                    controlLeft + buttonWidth, panelTop + dp(60f)
-                )
-                controlLeft += buttonWidth + controlGap
-                return rect
-            }
-            nudgeLeftRect = sheetControl(controlSize)
-            nudgeRightRect = sheetControl(controlSize)
-            nudgeUpRect = sheetControl(controlSize)
-            nudgeDownRect = sheetControl(controlSize)
-            nudgeStepRect = sheetControl(dp(72f))
-            drawToolbarButton(canvas, nudgeLeftRect, "←", Color.rgb(49, 69, 87))
-            drawToolbarButton(canvas, nudgeRightRect, "→", Color.rgb(49, 69, 87))
-            drawToolbarButton(canvas, nudgeUpRect, "↑", Color.rgb(49, 69, 87))
-            drawToolbarButton(canvas, nudgeDownRect, "↓", Color.rgb(49, 69, 87))
-            drawToolbarButton(
-                canvas, nudgeStepRect, nudgeStepLabels[nudgeStepIndex],
-                Color.rgb(34, 113, 111)
-            )
-
-            val actionEnabled = selected in layout.buttons.indices
+            // Two compact rows: identity/actions above, precision nudges below.
+            val actionTop = panelTop + dp(8f)
+            val actionBottom = panelTop + dp(42f)
+            val actionWidth = dp(46f)
+            val actionGap = dp(5f)
             selectionRemoveRect = RectF(
-                panelRight - dp(58f), panelTop + dp(12f),
-                panelRight - dp(10f), panelTop + dp(60f)
+                panelRight - dp(9f) - actionWidth, actionTop,
+                panelRight - dp(9f), actionBottom
             )
             selectionRenameRect = RectF(
-                panelRight - dp(112f), panelTop + dp(12f),
-                panelRight - dp(64f), panelTop + dp(60f)
+                selectionRemoveRect.left - actionGap - actionWidth, actionTop,
+                selectionRemoveRect.left - actionGap, actionBottom
             )
             selectionBindingRect = RectF(
-                panelRight - dp(208f), panelTop + dp(12f),
-                panelRight - dp(118f), panelTop + dp(60f)
+                selectionRenameRect.left - actionGap - actionWidth, actionTop,
+                selectionRenameRect.left - actionGap, actionBottom
             )
+            val actionEnabled = selected in layout.buttons.indices
             drawToolbarButton(
-                canvas, selectionBindingRect, "اتصال",
+                canvas, selectionBindingRect, "کلید",
                 if (actionEnabled) Color.rgb(36, 126, 108) else Color.rgb(48, 58, 70)
             )
             drawToolbarButton(
@@ -571,20 +574,42 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
                 else -> selectedName
             }
             paint.color = WayTouchDesign.TEXT
-            paint.textSize = dp(13f)
+            paint.textSize = dp(12f)
             paint.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            val summaryX = controlLeft + dp(12f)
-            val summaryMax = selectionBindingRect.left - dp(12f)
-            if (summaryMax > summaryX) {
-                val available = summaryMax - summaryX
-                val fitted = if (paint.measureText(summary) > available) {
-                    android.text.TextUtils.ellipsize(
-                        summary, android.text.TextPaint(paint), available,
-                        android.text.TextUtils.TruncateAt.END
-                    ).toString()
-                } else summary
-                canvas.drawText(fitted, summaryX, selectionPanelRect.centerY() + dp(4f), paint)
+            val summaryLeft = panelLeft + dp(10f)
+            val summaryRight = selectionBindingRect.left - dp(10f)
+            if (summaryRight > summaryLeft) {
+                val available = summaryRight - summaryLeft
+                val fitted = android.text.TextUtils.ellipsize(
+                    summary, android.text.TextPaint(paint), available,
+                    android.text.TextUtils.TruncateAt.END
+                ).toString()
+                canvas.drawText(fitted, summaryLeft, panelTop + dp(30f), paint)
             }
+
+            val nudgeTop = panelTop + dp(56f)
+            val nudgeBottom = panelTop + dp(98f)
+            val nudgeSize = dp(38f)
+            val nudgeGap = dp(5f)
+            var nudgeLeft = panelLeft + dp(9f)
+            fun nudgeRect(buttonWidth: Float): RectF {
+                val rect = RectF(nudgeLeft, nudgeTop, nudgeLeft + buttonWidth, nudgeBottom)
+                nudgeLeft += buttonWidth + nudgeGap
+                return rect
+            }
+            nudgeLeftRect = nudgeRect(nudgeSize)
+            nudgeRightRect = nudgeRect(nudgeSize)
+            nudgeUpRect = nudgeRect(nudgeSize)
+            nudgeDownRect = nudgeRect(nudgeSize)
+            nudgeStepRect = nudgeRect(dp(62f))
+            drawToolbarButton(canvas, nudgeLeftRect, "←", Color.rgb(49, 69, 87))
+            drawToolbarButton(canvas, nudgeRightRect, "→", Color.rgb(49, 69, 87))
+            drawToolbarButton(canvas, nudgeUpRect, "↑", Color.rgb(49, 69, 87))
+            drawToolbarButton(canvas, nudgeDownRect, "↓", Color.rgb(49, 69, 87))
+            drawToolbarButton(
+                canvas, nudgeStepRect, nudgeStepLabels[nudgeStepIndex],
+                Color.rgb(34, 113, 111)
+            )
         } else {
             selectionPanelRect = RectF()
             selectionBindingRect = RectF()
@@ -737,7 +762,7 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
         paint.color = color
         canvas.drawRoundRect(rect, dp(9f), dp(9f), paint)
         val icon = toolbarIcon(label)
-        if (icon == null || rect.height() < dp(44f)) {
+        if (icon == null || rect.height() < dp(34f)) {
             drawCentered(canvas, label, rect, Color.WHITE)
             return
         }
@@ -747,10 +772,10 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
         canvas.drawText(
             icon,
             rect.centerX() - paint.measureText(icon) / 2f,
-            rect.top + dp(19f),
+            rect.top + dp(17f),
             paint
         )
-        paint.textSize = dp(9.5f)
+        paint.textSize = dp(8.5f)
         paint.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         val caption = if (label == "تست بازی") "تست" else label
         val fitted = android.text.TextUtils.ellipsize(
@@ -760,15 +785,15 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
         canvas.drawText(
             fitted,
             rect.centerX() - paint.measureText(fitted) / 2f,
-            rect.bottom - dp(5f),
+            rect.bottom - dp(3f),
             paint
         )
     }
 
     private fun drawTriggerPicker(canvas: Canvas) {
         canvas.drawColor(Color.argb(205, 2, 6, 12))
-        val modalWidth = min(dp(720f), width - dp(36f))
-        val modalHeight = min(dp(430f), height - dp(180f))
+        val modalWidth = min(dp(720f), width - dp(24f)).coerceAtLeast(dp(280f))
+        val modalHeight = min(dp(480f), height - dp(112f)).coerceAtLeast(dp(280f))
         val modal = RectF(
             (width - modalWidth) / 2f,
             (height - modalHeight) / 2f,
@@ -794,12 +819,12 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
         drawToolbarButton(canvas, pickerCloseRect, "بستن", Color.rgb(73, 83, 98))
         drawToolbarButton(canvas, pickerSearchRect, "جست‌وجو", Color.rgb(44, 104, 118))
 
-        val columns = 4
-        val gap = dp(10f)
+        val columns = if (modal.width() < dp(500f)) 3 else 4
+        val gap = dp(8f)
         val innerLeft = modal.left + dp(20f)
         val innerTop = modal.top + dp(70f)
         val cellWidth = (modal.width() - dp(40f) - gap * (columns - 1)) / columns
-        val cellHeight = dp(48f)
+        val cellHeight = dp(42f)
         val pageCount = ((pickerOptions.size + pickerPageSize - 1) / pickerPageSize).coerceAtLeast(1)
         pickerPage = pickerPage.coerceIn(0, pageCount - 1)
         val pageOptions = pickerOptions.drop(pickerPage * pickerPageSize).take(pickerPageSize)
@@ -1182,6 +1207,82 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
             rect.centerY() + dp(5f), paint)
     }
 
+    override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        info.className = "com.waytouch.editor.LayoutEditorView"
+        info.contentDescription = if (selected == Int.MIN_VALUE) {
+            "ویرایشگر چیدمان بازی. برای دسترسی به ابزارها، اقدامات سفارشی را باز کنید."
+        } else {
+            "کنترل انتخاب‌شده: " + selectedName + ". برای حرکت از اقدامات جهت‌دار استفاده کنید."
+        }
+        info.isClickable = true
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_ADD_KEY, "افزودن کلید"))
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_ADD_MOUSE, "افزودن دکمهٔ ماوس"))
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_EDIT_BINDING, "تغییر اتصال کلید"))
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_RENAME, "تغییر نام کنترل"))
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_DELETE, "حذف کنترل انتخاب‌شده"))
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_SELECT_NEXT, "انتخاب کنترل بعدی"))
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_MOVE_LEFT, "حرکت به چپ"))
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_MOVE_RIGHT, "حرکت به راست"))
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_MOVE_UP, "حرکت به بالا"))
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_MOVE_DOWN, "حرکت به پایین"))
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_UNDO, "بازگشت"))
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_REDO, "انجام دوباره"))
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_ZOOM_IN, "بزرگ‌نمایی"))
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_ZOOM_OUT, "کوچک‌نمایی"))
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_SAVE, "ذخیرهٔ چیدمان"))
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_CANCEL, "بستن ویرایشگر"))
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_TEST, "آزمایش در بازی"))
+    }
+
+    override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
+        when (action) {
+            ACTION_ADD_KEY -> addControl("key")
+            ACTION_ADD_MOUSE -> addControl("mouse")
+            ACTION_EDIT_BINDING -> {
+                if (selected in layout.buttons.indices) openTriggerPicker() else return false
+            }
+            ACTION_RENAME -> {
+                if (selected in layout.buttons.indices) renameSelectedControl() else return false
+            }
+            ACTION_DELETE -> {
+                if (selected in layout.buttons.indices) removeSelectedControl() else return false
+            }
+            ACTION_SELECT_NEXT -> selectNextControlForAccessibility()
+            ACTION_MOVE_LEFT -> nudgeSelected(-1, 0)
+            ACTION_MOVE_RIGHT -> nudgeSelected(1, 0)
+            ACTION_MOVE_UP -> nudgeSelected(0, -1)
+            ACTION_MOVE_DOWN -> nudgeSelected(0, 1)
+            ACTION_UNDO -> undoLastChange()
+            ACTION_REDO -> redoLastChange()
+            ACTION_ZOOM_IN -> changeZoom(1.25f)
+            ACTION_ZOOM_OUT -> changeZoom(0.8f)
+            ACTION_SAVE -> callbacks.finishEditor(true, layout.toJson())
+            ACTION_CANCEL -> confirmCancel()
+            ACTION_TEST -> callbacks.testEditorInGame()
+            else -> return super.performAccessibilityAction(action, arguments)
+        }
+        sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_SELECTED)
+        invalidate()
+        return true
+    }
+
+    private fun selectNextControlForAccessibility() {
+        selected = when {
+            selected == Int.MIN_VALUE -> -1
+            selected == -1 -> -2
+            selected == -2 && layout.buttons.isNotEmpty() -> 0
+            selected in layout.buttons.indices && selected + 1 < layout.buttons.size -> selected + 1
+            else -> Int.MIN_VALUE
+        }
+        selectedName = when (selected) {
+            -1 -> "مرکز جوی‌استیک"
+            -2 -> "شعاع جوی‌استیک"
+            in layout.buttons.indices -> layout.buttons[selected].name
+            else -> "بدون انتخاب"
+        }
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         scaleDetector.onTouchEvent(event)
         when (event.actionMasked) {
@@ -1267,7 +1368,7 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
                     return true
                 }
                 if (testRect.contains(event.x, event.y)) {
-                    callbacks.testEditorInGame(this)
+                    callbacks.testEditorInGame()
                     return true
                 }
                 if (selectionBindingRect.contains(event.x, event.y) && selected in layout.buttons.indices) {
@@ -1324,7 +1425,7 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
                 if (nudgeDownRect.contains(event.x, event.y)) { nudgeSelected(0, 1); return true }
                 if (saveRect.contains(event.x, event.y)) {
                     Log.i(TAG, "Save control tapped")
-                    callbacks.finishEditor(true, layout)
+                    callbacks.finishEditor(true, layout.toJson())
                     return true
                 }
                 if (cancelRect.contains(event.x, event.y)) {
@@ -1543,4 +1644,24 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
         }
         invalidate()
     }
+    private companion object {
+        const val ACTION_ADD_KEY = 0x01021001
+        const val ACTION_ADD_MOUSE = 0x01021002
+        const val ACTION_EDIT_BINDING = 0x01021003
+        const val ACTION_RENAME = 0x01021004
+        const val ACTION_DELETE = 0x01021005
+        const val ACTION_SELECT_NEXT = 0x01021006
+        const val ACTION_MOVE_LEFT = 0x01021007
+        const val ACTION_MOVE_RIGHT = 0x01021008
+        const val ACTION_MOVE_UP = 0x01021009
+        const val ACTION_MOVE_DOWN = 0x0102100A
+        const val ACTION_UNDO = 0x0102100B
+        const val ACTION_REDO = 0x0102100C
+        const val ACTION_ZOOM_IN = 0x0102100D
+        const val ACTION_ZOOM_OUT = 0x0102100E
+        const val ACTION_SAVE = 0x0102100F
+        const val ACTION_CANCEL = 0x01021010
+        const val ACTION_TEST = 0x01021011
+    }
+
 }

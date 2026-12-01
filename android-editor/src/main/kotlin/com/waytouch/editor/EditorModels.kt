@@ -9,13 +9,13 @@ import java.net.Socket
 import java.security.MessageDigest
 
 internal object WayTouchDesign {
-const val PANEL = 0xFF131B29.toInt()
-const val PANEL_ALT = 0xFF16202F.toInt()
-const val STROKE = 0xFF24344A.toInt()
-const val TEXT = 0xFFE8F0F8.toInt()
-const val TEXT_MUTED = 0xFF93A8BD.toInt()
-const val ACCENT = 0xFF3DD6C3.toInt()
-const val ACCENT_DARK = 0xFF1FA48D.toInt()
+const val PANEL = 0xFF111A28.toInt()
+const val PANEL_ALT = 0xFF172335.toInt()
+const val STROKE = 0xFF29394E.toInt()
+const val TEXT = 0xFFF0F5FB.toInt()
+const val TEXT_MUTED = 0xFF9BAEC2.toInt()
+const val ACCENT = 0xFF43D6C2.toInt()
+const val ACCENT_DARK = 0xFF177F78.toInt()
 const val DANGER = 0xFFE25C5C.toInt()
 const val AMBER = 0xFFE8B34B.toInt()
 }
