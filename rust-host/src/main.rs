@@ -45,7 +45,9 @@ struct MouseButtonRoutingState {
 
 impl Default for MouseButtonRoutingState {
     fn default() -> Self {
-        Self { mapped_held: HashSet::new() }
+        Self {
+            mapped_held: HashSet::new(),
+        }
     }
 }
 
@@ -1049,9 +1051,13 @@ fn run_control_session(profile_path: PathBuf) -> Result<(), Box<dyn std::error::
                     let mut pressed = false;
                     frame.events.retain(|event| {
                         if event.event_type == EV_KEY && event.code == KEY_F2 {
-                            if event.value == 1 { pressed = true; }
+                            if event.value == 1 {
+                                pressed = true;
+                            }
                             false
-                        } else { true }
+                        } else {
+                            true
+                        }
                     });
                     pressed.then_some((frame.timestamp_micros, frame.path.clone()))
                 }
@@ -1092,10 +1098,15 @@ fn run_control_session(profile_path: PathBuf) -> Result<(), Box<dyn std::error::
                             mouse.set_aiming(aim_state);
                         }
                         android_cursor.set_aiming(aim_state, timestamp_micros);
-                        println!("AIM_LOCK state={} source=F2",
-                            if aim_state { "locked" } else { "unlocked" });
+                        println!(
+                            "AIM_LOCK state={} source=F2",
+                            if aim_state { "locked" } else { "unlocked" }
+                        );
                     }
-                    println!("HOTKEY_F2 action={}", if aim_state { "lock" } else { "unlock" });
+                    println!(
+                        "HOTKEY_F2 action={}",
+                        if aim_state { "lock" } else { "unlock" }
+                    );
                 }
             }
 
@@ -1321,7 +1332,9 @@ fn run_control_session(profile_path: PathBuf) -> Result<(), Box<dyn std::error::
                         }
                         if previous_aim_state {
                             previous_aim_state = false;
-                            if let Some(mouse) = android_mouse.as_ref() { mouse.set_aiming(false); }
+                            if let Some(mouse) = android_mouse.as_ref() {
+                                mouse.set_aiming(false);
+                            }
                             println!("AIM_LOCK state=unlocked source=F2 reason=mouse_disconnected");
                         }
                         android_cursor.device_removed();

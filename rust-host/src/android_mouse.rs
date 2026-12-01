@@ -984,5 +984,4 @@ mod tests {
         remember_button_snapshot(release, &mut buttons);
         assert_eq!(buttons, 0);
     }
-
 }
