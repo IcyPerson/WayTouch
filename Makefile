@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
-.PHONY: help setup doctor build test rust-test fmt fmt-check lint clean android-editor
+.PHONY: help setup doctor build test rust-test fmt fmt-check lint clean android-editor appimage release
 
 help:
 	@printf '%s\n' \
@@ -15,6 +15,8 @@ help:
 	  '  make fmt-check     Verify Rust formatting without changing files' \
 	  '  make lint          Run Clippy with warnings denied' \
 	  '  make android-editor Build and sign the local debug editor APK' \
+	  '  make appimage      Build a self-contained Linux x86_64 AppImage' \
+	  '  make release       Bump version, tag, push and wait for GitHub Release' \
 	  '  make clean         Remove generated build outputs'
 
 setup:
@@ -45,6 +47,12 @@ lint:
 android-editor:
 	./scripts/build-android-editor.sh
 
+appimage:
+	bash ./scripts/build-appimage.sh
+
+release:
+	./scripts/release.sh
+
 clean:
 	cargo clean --manifest-path rust-host/Cargo.toml
-	rm -rf android-server/build android-server/build-dex android-editor/build
+	rm -rf android-server/build android-server/build-dex android-editor/build build/appimage dist

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=WayTouch
+GenericName=Waydroid Input Controller
+Comment=Configure keyboard, touch and mouse look for Waydroid
+Exec=AppRun
+Icon=waytouch
+Terminal=false
+StartupNotify=true
+Categories=Utility;Game;
+Keywords=Waydroid;Mouse;Controller;Input;Touch;

@@ -77,22 +77,27 @@ Waydroid and ADB are required to install and run WayTouch. They are not needed f
 
 ## Install a published release
 
-The [Releases page](https://github.com/IcyPerson/WayTouch/releases) publishes a Linux x86_64 bundle, the Android service DEX, the Android editor APK, SHA-256 checksums, and a verified installer.
+The primary Linux download is a **self-contained x86_64 AppImage**. It bundles the Qt desktop interface, Rust host executable, Android service DEX and Android editor APK. Waydroid and ADB remain system requirements; the Android bootstrap script also uses the host's `python3` and `openssl` commands.
 
-Download and run the latest-release installer:
-
-```bash
-curl -fL https://github.com/IcyPerson/WayTouch/releases/latest/download/install-waytouch.sh -o install-waytouch.sh
-bash install-waytouch.sh
-```
-
-The installer verifies the bundle checksum, installs WayTouch under `~/.local/share/waytouch`, creates an isolated Python environment and desktop-menu entry, and installs the Android editor when a Waydroid/ADB device is already connected. It preserves the existing `profiles/` directory during upgrades. Use `bash install-waytouch.sh --no-android` to skip Android installation.
-
-After starting Waydroid, start the Android service with:
+Download and run the latest version:
 
 ```bash
-~/.local/share/waytouch/scripts/start-server.sh
+mkdir -p "$HOME/Applications"
+curl -fL https://github.com/IcyPerson/WayTouch/releases/latest/download/WayTouch-x86_64.AppImage \
+  -o "$HOME/Applications/WayTouch-x86_64.AppImage"
+chmod +x "$HOME/Applications/WayTouch-x86_64.AppImage"
+"$HOME/Applications/WayTouch-x86_64.AppImage"
 ```
+
+On systems without FUSE support, run it in extract-and-run mode:
+
+```bash
+APPIMAGE_EXTRACT_AND_RUN=1 "$HOME/Applications/WayTouch-x86_64.AppImage"
+```
+
+The AppImage is read-only. Editable profiles are stored under `$XDG_CONFIG_HOME/waytouch/profiles` (normally `~/.config/waytouch/profiles`); Android layout state and the IPC token are stored under `$XDG_STATE_HOME/waytouch` (normally `~/.local/state/waytouch`). Updating or replacing the AppImage does not remove these files.
+
+After starting Waydroid and connecting ADB, open the AppImage and use the **Start / restart Android** control in the dashboard.
 
 The release APK is debug-signed until a persistent Android release keystore is configured in the repository's Actions secrets. Debug-signed APKs are suitable for fresh installs and testing; stable APK upgrades require the same release signing key for every version.
 
@@ -152,6 +157,7 @@ Common Makefile targets:
 | `make fmt-check` | Check Rust formatting |
 | `make lint` | Run Clippy with warnings treated as errors |
 | `make android-editor` | Build the debug APK for the Android editor |
+| `make appimage` | Build the self-contained Linux x86_64 AppImage after `make build` |
 | `make clean` | Remove generated build outputs |
 
 The main build outputs are:
