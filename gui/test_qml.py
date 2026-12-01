@@ -45,18 +45,26 @@ root.setProperty("width", 1180)
 root.setProperty("height", 800)
 panels = root.findChildren(QObject, "glassPanel")
 heights = [float(panel.property("height")) for panel in panels]
-if len(panels) != 20 or any(height < 60 for height in heights):
+if len(panels) != 19 or any(height < 60 for height in heights):
     raise SystemExit(f"Glass panel layout collapsed: count={len(panels)} heights={heights}")
 
-for page in range(5):
-    root.setProperty("pageIndex", page)
+# All five sections live in one unified scrollable page.
+sections = root.findChildren(QObject, "unifiedSection")
+section_heights = [float(section.property("height")) for section in sections]
+if len(sections) != 5 or any(height < 60 for height in section_heights):
+    raise SystemExit(
+        f"Unified section layout collapsed: count={len(sections)} heights={section_heights}"
+    )
+
+for section in range(5):
+    root.setProperty("sectionIndex", section)
     app.processEvents()
-    if int(root.property("pageIndex")) != page:
-        raise SystemExit(f"Page navigation failed for index {page}")
+    if int(root.property("sectionIndex")) != section:
+        raise SystemExit(f"Section navigation failed for index {section}")
 
 print(
     f"QML_LAYOUT_OK size=1180x800 panels={len(panels)} "
-    f"minHeight={min(heights):.1f} maxHeight={max(heights):.1f} pages=5"
+    f"minHeight={min(heights):.1f} maxHeight={max(heights):.1f} sections=5"
 )
 print("QML_LOAD_OK roots=1 style=Material qt=6")
 

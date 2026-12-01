@@ -20,7 +20,10 @@ ApplicationWindow {
     Material.primary: Material.Cyan
     Material.background: "#111b28"
 
-    property int pageIndex: 0
+    // One unified page. The section strip scrolls this single column;
+    // controller, Android and profile controls always live in the
+    // persistent command bar above, never on a separate page.
+    property int sectionIndex: 0
 
     function syncProfilePicker() {
         let selected = -1
@@ -32,13 +35,33 @@ ApplicationWindow {
             profilePicker.currentIndex = selected
     }
 
-    property var navItems: [
-        { title: "Overview", icon: "◈" },
-        { title: "Mouse & Look", icon: "⌖" },
+    property var sectionItems: [
+        { title: "Status", icon: "◈" },
+        { title: "Mouse & camera", icon: "⌖" },
         { title: "Touch layout", icon: "▦" },
         { title: "Input devices", icon: "⌨" },
         { title: "Diagnostics", icon: "⌁" }
     ]
+
+    function sectionItem(i) {
+        switch (i) {
+            case 0: return sectionStatus
+            case 1: return sectionMouse
+            case 2: return sectionLayout
+            case 3: return sectionDevices
+            case 4: return sectionDiag
+        }
+        return sectionStatus
+    }
+
+    function heroTitle() {
+        const state = wayTouchApi.controllerState
+        if (state === "Capturing") return "Input capture active"
+        if (state === "Checking") return "Checking Android connection…"
+        if (state === "Starting") return "Starting controller…"
+        if (state === "Stopping") return "Cancelling / releasing…"
+        return "Ready when you are"
+    }
 
     component GlassPanel: Rectangle {
         objectName: "glassPanel"
@@ -62,24 +85,35 @@ ApplicationWindow {
         font.letterSpacing: 1.5
     }
 
-    component PageHeading: ColumnLayout {
+    component SectionHeading: ColumnLayout {
         property string heading: ""
         property string detail: ""
-        spacing: 5
+        spacing: 4
         Label {
             text: parent.heading
             color: "#f1f6fb"
-            font.pixelSize: 25
+            font.pixelSize: 20
             font.weight: Font.DemiBold
             Layout.fillWidth: true
         }
         Label {
             text: parent.detail
-            color: "#91a5ba"
-            font.pixelSize: 12
+            color: "#8298ad"
+            font.pixelSize: 11
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
         }
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.topMargin: 6
+            height: 1
+            color: "#283c50"
+        }
+    }
+
+    component UnifiedSection: ColumnLayout {
+        objectName: "unifiedSection"
+        spacing: 12
     }
 
     component StatusDot: Rectangle {
@@ -89,6 +123,34 @@ ApplicationWindow {
         radius: 5
         color: dotColor
         antialiasing: true
+    }
+
+    component DevicePathEditor: ColumnLayout {
+        property string heading
+        property string role
+        property string paths
+        Layout.fillWidth: true
+        spacing: 7
+        Label { text: parent.heading; color: "#dfeaf2"; font.pixelSize: 13; font.weight: Font.DemiBold }
+        TextArea {
+            id: editor
+            Layout.fillWidth: true
+            implicitHeight: 82
+            wrapMode: TextEdit.NoWrap
+            selectByMouse: true
+            text: parent.paths
+            placeholderText: "/dev/input/by-id/…"
+            background: Rectangle {
+                radius: 10
+                color: "#aa0c1722"
+                border.color: "#3b5267"
+            }
+        }
+        Button {
+            text: "Apply " + parent.heading
+            flat: true
+            onClicked: wayTouchApi.setDeviceList(parent.role, editor.text)
+        }
     }
 
     background: Item {
@@ -147,25 +209,27 @@ ApplicationWindow {
         }
     }
 
-    RowLayout {
+    ColumnLayout {
         anchors.fill: parent
         anchors.margins: 18
-        spacing: 16
+        spacing: 14
 
-        // Left navigation rail
+        // Unified command bar: controller, Android bridge and profile
+        // controls in one persistent place.
         GlassPanel {
-            Layout.preferredWidth: 220
-            Layout.fillHeight: true
+            id: commandBar
+            Layout.fillWidth: true
             color: "#d9101926"
 
             ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: 16
-                spacing: 16
+                spacing: 10
 
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: 10
+                    spacing: 12
+
                     Rectangle {
                         width: 40
                         height: 40
@@ -181,7 +245,7 @@ ApplicationWindow {
                         }
                     }
                     ColumnLayout {
-                        spacing: 0
+                        spacing: 1
                         Label {
                             text: "WAYTOUCH"
                             color: "#edf5fb"
@@ -190,138 +254,7 @@ ApplicationWindow {
                             font.letterSpacing: 1.6
                         }
                         Label {
-                            text: "WAYDROID INPUT"
-                            color: "#7890a6"
-                            font.pixelSize: 9
-                            font.letterSpacing: 1.3
-                        }
-                    }
-                }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    height: 1
-                    color: "#2b4052"
-                }
-
-                Eyebrow { text: "WORKSPACE" }
-
-                Repeater {
-                    model: window.navItems
-                    delegate: Button {
-                        required property var modelData
-                        required property int index
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 46
-                        checkable: true
-                        checked: window.pageIndex === index
-                        flat: true
-                        onClicked: window.pageIndex = index
-
-                        background: Rectangle {
-                            radius: 13
-                            color: checked ? "#263c4a" : (parent.hovered ? "#1b2b3a" : "transparent")
-                            border.width: checked ? 1 : 0
-                            border.color: "#466579"
-                        }
-                        contentItem: RowLayout {
-                            spacing: 12
-                            Label {
-                                text: modelData.icon
-                                color: checked ? "#9be4d6" : "#8399ae"
-                                font.pixelSize: 18
-                                Layout.preferredWidth: 25
-                                horizontalAlignment: Text.AlignHCenter
-                            }
-                            Label {
-                                text: modelData.title
-                                color: checked ? "#f1f8fc" : "#9caec0"
-                                font.pixelSize: 13
-                                font.weight: checked ? Font.DemiBold : Font.Normal
-                                Layout.fillWidth: true
-                            }
-                            Rectangle {
-                                width: 5
-                                height: 5
-                                radius: 3
-                                color: "#81dfc8"
-                                visible: checked
-                            }
-                        }
-                    }
-                }
-
-                Item { Layout.fillHeight: true }
-
-                GlassPanel {
-                    Layout.fillWidth: true
-                    implicitHeight: 125
-                    color: "#a51a2a39"
-                    ColumnLayout {
-                        anchors.fill: parent
-                        anchors.margins: 13
-                        spacing: 8
-                        RowLayout {
-                            Layout.fillWidth: true
-                            StatusDot { dotColor: wayTouchApi.serverReady ? "#5bd6a3" : "#d99c55" }
-                            Label {
-                                text: wayTouchApi.serverReady ? "ANDROID READY" : "ANDROID OFFLINE"
-                                color: wayTouchApi.serverReady ? "#8ce4be" : "#e8bd78"
-                                font.pixelSize: 10
-                                font.weight: Font.Bold
-                                font.letterSpacing: 1.1
-                            }
-                        }
-                        Label {
-                            text: wayTouchApi.serverState
-                            color: "#dce7f0"
-                            font.pixelSize: 12
-                            wrapMode: Text.WordWrap
-                            Layout.fillWidth: true
-                        }
-                        Button {
-                            text: "Refresh status"
-                            flat: true
-                            Layout.fillWidth: true
-                            onClicked: wayTouchApi.refreshServerStatus()
-                        }
-                    }
-                }
-
-                Label {
-                    text: "WayTouch  ·  Qt 6"
-                    color: "#637b91"
-                    font.pixelSize: 10
-                    Layout.alignment: Qt.AlignHCenter
-                }
-            }
-        }
-
-        // Main glass workspace
-        GlassPanel {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            color: "#c80e1723"
-
-            ColumnLayout {
-                anchors.fill: parent
-                anchors.margins: 23
-                spacing: 18
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 14
-
-                    ColumnLayout {
-                        spacing: 3
-                        Label {
-                            text: window.navItems[window.pageIndex].title
-                            color: "#f1f6fb"
-                            font.pixelSize: 23
-                            font.weight: Font.DemiBold
-                        }
-                        Label {
-                            text: "Precise input mapping and low-latency pointer routing"
+                            text: window.heroTitle()
                             color: "#8298ad"
                             font.pixelSize: 11
                         }
@@ -349,7 +282,6 @@ ApplicationWindow {
                             }
                         }
                     }
-
                     Label {
                         text: wayTouchApi.profileName
                         color: "#8198ad"
@@ -375,114 +307,171 @@ ApplicationWindow {
                 Rectangle {
                     Layout.fillWidth: true
                     height: 1
-                    color: "#283c50"
+                    color: "#2b4052"
                 }
 
-                StackLayout {
-                    id: pages
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+
+                    Button {
+                        text: wayTouchApi.controllerRunning ? "Stop controller" : "Start controller"
+                        icon.name: wayTouchApi.controllerRunning ? "media-playback-stop" : "media-playback-start"
+                        highlighted: !wayTouchApi.controllerRunning
+                        enabled: wayTouchApi.controllerRunning || wayTouchApi.serverReady
+                        onClicked: wayTouchApi.controllerRunning
+                                  ? wayTouchApi.stopControl(false)
+                                  : wayTouchApi.startControl()
+                    }
+                    RowLayout {
+                        spacing: 7
+                        StatusDot { dotColor: wayTouchApi.controllerRunning ? "#5bd6a3" : "#7f91a4" }
+                        Label {
+                            text: wayTouchApi.controllerState.toUpperCase()
+                            color: wayTouchApi.controllerRunning ? "#89dfba" : "#9aabba"
+                            font.pixelSize: 10
+                            font.weight: Font.Bold
+                            font.letterSpacing: 1.1
+                        }
+                    }
+
+                    Rectangle {
+                        Layout.preferredWidth: 1
+                        Layout.preferredHeight: 22
+                        Layout.alignment: Qt.AlignVCenter
+                        color: "#3b5668"
+                    }
+
+                    RowLayout {
+                        spacing: 7
+                        StatusDot { dotColor: wayTouchApi.serverReady ? "#5bd6a3" : "#d99c55" }
+                        Label {
+                            text: wayTouchApi.serverReady ? "ANDROID READY" : "ANDROID OFFLINE"
+                            color: wayTouchApi.serverReady ? "#8ce4be" : "#e8bd78"
+                            font.pixelSize: 10
+                            font.weight: Font.Bold
+                            font.letterSpacing: 1.1
+                        }
+                    }
+                    Label {
+                        text: wayTouchApi.serverState
+                        color: "#a9bccd"
+                        font.pixelSize: 10
+                        elide: Text.ElideRight
+                        Layout.preferredWidth: 280
+                    }
+                    Button {
+                        text: "Refresh"
+                        flat: true
+                        onClicked: wayTouchApi.refreshServerStatus()
+                    }
+                    Button {
+                        text: "Start / restart Android"
+                        flat: true
+                        enabled: !wayTouchApi.controllerRunning
+                        onClicked: wayTouchApi.startAndroidServer()
+                    }
+                    Button {
+                        text: "Build / verify"
+                        flat: true
+                        enabled: !wayTouchApi.controllerRunning
+                        onClicked: wayTouchApi.buildProject()
+                    }
+
+                    Item { Layout.fillWidth: true }
+                }
+            }
+        }
+
+        // Section strip: jumps within the single unified page.
+        GlassPanel {
+            Layout.fillWidth: true
+            color: "#c80e1723"
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.margins: 10
+                spacing: 8
+
+                Repeater {
+                    model: window.sectionItems
+                    delegate: Button {
+                        required property var modelData
+                        required property int index
+                        checkable: true
+                        checked: window.sectionIndex === index
+                        flat: true
+                        onClicked: {
+                            window.sectionIndex = index
+                            contentScroll.scrollToSection(index)
+                        }
+                        background: Rectangle {
+                            radius: 11
+                            color: checked ? "#263c4a" : (parent.hovered ? "#1b2b3a" : "transparent")
+                            border.width: checked ? 1 : 0
+                            border.color: "#466579"
+                        }
+                        contentItem: Label {
+                            text: modelData.icon + "  " + modelData.title
+                            color: checked ? "#f1f8fc" : "#9caec0"
+                            font.pixelSize: 12
+                            font.weight: checked ? Font.DemiBold : Font.Normal
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                    }
+                }
+
+                Item { Layout.fillWidth: true }
+                Label {
+                    text: "One page · Emergency stop: Ctrl + Alt + Esc"
+                    color: "#637b91"
+                    font.pixelSize: 10
+                }
+            }
+        }
+
+        // Unified workspace: every section lives in this one scrollable column.
+        GlassPanel {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            color: "#c80e1723"
+
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 23
+                spacing: 14
+
+                Flickable {
+                    id: contentScroll
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    currentIndex: window.pageIndex
+                    clip: true
+                    contentWidth: width
+                    contentHeight: contentColumn.implicitHeight + 10
+                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
-                    // OVERVIEW
-                    Flickable {
-                        clip: true
-                        contentWidth: width
-                        contentHeight: overviewColumn.implicitHeight + 10
-                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                    function scrollToSection(i) {
+                        const target = window.sectionItem(i)
+                        if (!target)
+                            return
+                        const maxY = Math.max(0, contentHeight - height)
+                        contentY = Math.max(0, Math.min(target.y - 12, maxY))
+                    }
 
-                        ColumnLayout {
-                            id: overviewColumn
-                            width: parent.width
-                            spacing: 16
+                    ColumnLayout {
+                        id: contentColumn
+                        width: parent.width
+                        spacing: 24
 
-                            GlassPanel {
-                                Layout.fillWidth: true
-                                implicitHeight: 208
-                                color: "#d11b303e"
-                                RowLayout {
-                                    anchors.fill: parent
-                                    anchors.margins: 22
-                                    spacing: 22
+                        // ===== SECTION: STATUS =====
+                        UnifiedSection {
+                            id: sectionStatus
+                            Layout.fillWidth: true
 
-                                    ColumnLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 10
-                                        Eyebrow { text: "CONTROL SESSION" }
-                                        Label {
-                                            text: wayTouchApi.controllerState === "Capturing" ? "Input capture active" :
-                                                  wayTouchApi.controllerState === "Checking" ? "Checking Android connection…" :
-                                                  wayTouchApi.controllerState === "Starting" ? "Starting controller…" :
-                                                  wayTouchApi.controllerState === "Stopping" ? "Cancelling / releasing…" :
-                                                  "Ready when you are"
-                                            color: "#f4f8fb"
-                                            font.pixelSize: 26
-                                            font.weight: Font.DemiBold
-                                        }
-                                        Label {
-                                            text: wayTouchApi.controllerState === "Checking"
-                                                  ? "Running device, profile and Android checks in the background."
-                                                  : wayTouchApi.controllerState === "Capturing"
-                                                    ? "Keyboard and mouse are exclusively captured by WayTouch."
-                                                    : "Start only after the Android bridge reports ready."
-                                            color: "#9bb0c3"
-                                            font.pixelSize: 12
-                                            wrapMode: Text.WordWrap
-                                            Layout.fillWidth: true
-                                        }
-                                        RowLayout {
-                                            spacing: 9
-                                            StatusDot { dotColor: wayTouchApi.controllerRunning ? "#5bd6a3" : "#7f91a4" }
-                                            Label {
-                                                text: wayTouchApi.controllerState.toUpperCase()
-                                                color: wayTouchApi.controllerRunning ? "#89dfba" : "#9aabba"
-                                                font.pixelSize: 10
-                                                font.weight: Font.Bold
-                                                font.letterSpacing: 1.1
-                                            }
-                                        }
-                                    }
-
-                                    Rectangle {
-                                        Layout.preferredWidth: 1
-                                        Layout.fillHeight: true
-                                        color: "#3b5668"
-                                    }
-
-                                    ColumnLayout {
-                                        Layout.preferredWidth: 220
-                                        spacing: 10
-                                        Button {
-                                            text: "Start controller"
-                                            icon.name: "media-playback-start"
-                                            highlighted: true
-                                            enabled: !wayTouchApi.controllerRunning && wayTouchApi.serverReady
-                                            Layout.fillWidth: true
-                                            onClicked: wayTouchApi.startControl()
-                                        }
-                                        Button {
-                                            text: "Stop controller"
-                                            icon.name: "media-playback-stop"
-                                            enabled: wayTouchApi.controllerRunning
-                                            Layout.fillWidth: true
-                                            onClicked: wayTouchApi.stopControl(false)
-                                        }
-                                        Button {
-                                            text: "Start / restart Android"
-                                            flat: true
-                                            enabled: !wayTouchApi.controllerRunning
-                                            Layout.fillWidth: true
-                                            onClicked: wayTouchApi.startAndroidServer()
-                                        }
-                                        Button {
-                                            text: "Build / verify"
-                                            flat: true
-                                            enabled: !wayTouchApi.controllerRunning
-                                            Layout.fillWidth: true
-                                            onClicked: wayTouchApi.buildProject()
-                                        }
-                                    }
-                                }
+                            SectionHeading {
+                                heading: "Status"
+                                detail: "Controller, Android bridge and profile health. Start and stop the controller from the command bar above at any time."
                             }
 
                             GridLayout {
@@ -574,22 +563,14 @@ ApplicationWindow {
                                 font.pixelSize: 11
                             }
                         }
-                    }
 
-                    // MOUSE & LOOK
-                    Flickable {
-                        clip: true
-                        contentWidth: width
-                        contentHeight: mouseColumn.implicitHeight + 10
-                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                        // ===== SECTION: MOUSE & CAMERA =====
+                        UnifiedSection {
+                            id: sectionMouse
+                            Layout.fillWidth: true
 
-                        ColumnLayout {
-                            id: mouseColumn
-                            width: parent.width
-                            spacing: 15
-
-                            PageHeading {
-                                heading: "Mouse & Mouse Look"
+                            SectionHeading {
+                                heading: "Mouse & camera"
                                 detail: "Choose how the camera receives motion, then configure Aim and pointer visibility."
                             }
 
@@ -1090,21 +1071,13 @@ ApplicationWindow {
                                 }
                             }
                         }
-                    }
 
-                    // TOUCH LAYOUT
-                    Flickable {
-                        clip: true
-                        contentWidth: width
-                        contentHeight: layoutColumn.implicitHeight + 10
-                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                        // ===== SECTION: TOUCH LAYOUT =====
+                        UnifiedSection {
+                            id: sectionLayout
+                            Layout.fillWidth: true
 
-                        ColumnLayout {
-                            id: layoutColumn
-                            width: parent.width
-                            spacing: 15
-
-                            PageHeading {
+                            SectionHeading {
                                 heading: "Touch layout"
                                 detail: "WASD virtual joystick and multi-touch action buttons. All coordinates are normalized to the Android display."
                             }
@@ -1413,20 +1386,13 @@ ApplicationWindow {
                                 }
                             }
                         }
-                    }
 
-                    // DEVICES
-                    Flickable {
-                        clip: true
-                        contentWidth: width
-                        contentHeight: devicesColumn.implicitHeight + 10
-                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                        // ===== SECTION: INPUT DEVICES =====
+                        UnifiedSection {
+                            id: sectionDevices
+                            Layout.fillWidth: true
 
-                        ColumnLayout {
-                            id: devicesColumn
-                            width: parent.width
-                            spacing: 15
-                            PageHeading {
+                            SectionHeading {
                                 heading: "Input devices"
                                 detail: "Stable udev links are preferred. Selected sources are grabbed exclusively while the controller is active."
                             }
@@ -1459,34 +1425,6 @@ ApplicationWindow {
                                         wrapMode: Text.WrapAnywhere
                                         Layout.fillWidth: true
                                     }
-                                }
-                            }
-
-                            component DevicePathEditor: ColumnLayout {
-                                property string heading
-                                property string role
-                                property string paths
-                                Layout.fillWidth: true
-                                spacing: 7
-                                Label { text: parent.heading; color: "#dfeaf2"; font.pixelSize: 13; font.weight: Font.DemiBold }
-                                TextArea {
-                                    id: editor
-                                    Layout.fillWidth: true
-                                    implicitHeight: 82
-                                    wrapMode: TextEdit.NoWrap
-                                    selectByMouse: true
-                                    text: parent.paths
-                                    placeholderText: "/dev/input/by-id/…"
-                                    background: Rectangle {
-                                        radius: 10
-                                        color: "#aa0c1722"
-                                        border.color: "#3b5267"
-                                    }
-                                }
-                                Button {
-                                    text: "Apply " + parent.heading
-                                    flat: true
-                                    onClicked: wayTouchApi.setDeviceList(parent.role, editor.text)
                                 }
                             }
 
@@ -1533,20 +1471,13 @@ ApplicationWindow {
                                 }
                             }
                         }
-                    }
 
-                    // DIAGNOSTICS
-                    Flickable {
-                        clip: true
-                        contentWidth: width
-                        contentHeight: diagnosticsColumn.implicitHeight + 10
-                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                        // ===== SECTION: DIAGNOSTICS =====
+                        UnifiedSection {
+                            id: sectionDiag
+                            Layout.fillWidth: true
 
-                        ColumnLayout {
-                            id: diagnosticsColumn
-                            width: parent.width
-                            spacing: 15
-                            PageHeading {
+                            SectionHeading {
                                 heading: "Diagnostics"
                                 detail: "The GUI uses the same Rust profile validator and process runtime as the command-line controller."
                             }
@@ -1626,27 +1557,27 @@ ApplicationWindow {
                             }
                         }
                     }
-                }
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-                    StatusDot { dotColor: wayTouchApi.controllerRunning ? "#63d8a7" : "#627b91" }
-                    Label {
-                        text: wayTouchApi.controllerState
-                        color: "#92a9bd"
-                        font.pixelSize: 10
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        StatusDot { dotColor: wayTouchApi.controllerRunning ? "#63d8a7" : "#627b91" }
+                        Label {
+                            text: wayTouchApi.controllerState
+                            color: "#92a9bd"
+                            font.pixelSize: 10
+                        }
+                        Item { Layout.fillWidth: true }
+                        Label {
+                            text: wayTouchApi.dirty ? "UNSAVED CHANGES" : "PROFILE SAVED"
+                            color: wayTouchApi.dirty ? "#e6b36d" : "#6f9b8d"
+                            font.pixelSize: 9
+                            font.weight: Font.Bold
+                            font.letterSpacing: 1.1
+                        }
+                        Label { text: "·"; color: "#50677b" }
+                        Label { text: "WTCH v2"; color: "#7891a7"; font.pixelSize: 10 }
                     }
-                    Item { Layout.fillWidth: true }
-                    Label {
-                        text: wayTouchApi.dirty ? "UNSAVED CHANGES" : "PROFILE SAVED"
-                        color: wayTouchApi.dirty ? "#e6b36d" : "#6f9b8d"
-                        font.pixelSize: 9
-                        font.weight: Font.Bold
-                        font.letterSpacing: 1.1
-                    }
-                    Label { text: "·"; color: "#50677b" }
-                    Label { text: "WTCH v2"; color: "#7891a7"; font.pixelSize: 10 }
                 }
             }
         }
