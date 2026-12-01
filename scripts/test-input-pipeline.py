@@ -229,7 +229,7 @@ def main() -> int:
                     controller.kill()
                     controller_output, _ = controller.communicate(timeout=2)
             raise RuntimeError(
-                str(failure) + "\\n--- controller output ---\\n" + controller_output[-8000:]
+                str(failure) + "\n--- controller output ---\n" + controller_output[-8000:]
             ) from failure
         cursor_initial = wait_for_cursor_frame()
 
@@ -310,7 +310,7 @@ def main() -> int:
                     controller.kill()
                     controller_output, _ = controller.communicate(timeout=2)
             raise RuntimeError(
-                str(failure) + "\\n--- controller output ---\\n" + controller_output[-8000:]
+                str(failure) + "\n--- controller output ---\n" + controller_output[-8000:]
             ) from failure
         wait_for_cursor_frame()
         send_key(mouse, e.BTN_LEFT, 1)
