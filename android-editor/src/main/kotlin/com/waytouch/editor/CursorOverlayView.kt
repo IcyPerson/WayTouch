@@ -60,7 +60,10 @@ import kotlin.math.min
 import kotlin.math.round
 import kotlin.math.sqrt
 
-internal class CursorOverlayView(context: Context) : View(context) {
+internal class CursorOverlayView(
+    context: Context,
+    private val onFadeComplete: (CursorOverlayView) -> Unit
+) : View(context) {
     private val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
@@ -107,11 +110,9 @@ internal class CursorOverlayView(context: Context) : View(context) {
     fun detachImmediately() {
         visible = false
         alphaFraction = 0f
-        try {
-            if (isAttachedToWindow) windowManager?.removeViewImmediate(this)
-        } catch (failure: Exception) {
-            Log.w(TAG, "Cursor overlay detach during service shutdown failed", failure)
-        }
+        lastFrameUptime = 0L
+        x = -1f
+        y = -1f
     }
 
     override fun onDetachedFromWindow() {
@@ -185,15 +186,7 @@ internal class CursorOverlayView(context: Context) : View(context) {
 
     private fun detachAfterFade() {
         if (visible || alphaFraction > 0.012f || !isAttachedToWindow) return
-        try {
-            windowManager?.removeView(this)
-        } catch (failure: Exception) {
-            Log.w(TAG, "Cursor overlay detach failed", failure)
-        }
-        if (cursorView === this) {
-            cursorView = null
-            cursorWindowParams = null
-        }
+        onFadeComplete(this)
     }
 
     private fun cursorRadius(): Float = sizeDp * density * 0.5f

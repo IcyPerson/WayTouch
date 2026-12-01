@@ -419,7 +419,9 @@ class EditorService : Service(), LayoutEditorCallbacks {
     @Suppress("DEPRECATION")
     private fun showCursor(x: Float, y: Float, style: String, size: Float, color: Int): Boolean {
         val wm = windowManager ?: return false
-        val view = cursorView ?: CursorOverlayView(this).also { cursorView = it }
+        val view = cursorView ?: CursorOverlayView(this) { finishedView ->
+            detachCursorAfterFade(finishedView)
+        }.also { cursorView = it }
         val displaySize = android.graphics.Point().also { wm.defaultDisplay.getRealSize(it) }
         val density = resources.displayMetrics.density
         // The pointer style extends farther than the crosshair; reserve enough
@@ -491,12 +493,33 @@ class EditorService : Service(), LayoutEditorCallbacks {
         cursorView?.hide()
     }
 
-    /** Service shutdown is different from a protocol HIDE: do not leave an animation alive. */
+    /** WindowManager ownership stays in the Service, never in the drawing View. */
+    private fun detachCursorAfterFade(view: CursorOverlayView) {
+        if (cursorView !== view) return
+        try {
+            if (view.isAttachedToWindow) windowManager?.removeView(view)
+        } catch (failure: Exception) {
+            Log.w(TAG, "Cursor overlay fade detach failed", failure)
+        } finally {
+            if (cursorView === view) {
+                cursorView = null
+                cursorWindowParams = null
+            }
+        }
+    }
+
+    /** Service shutdown is different from a protocol HIDE: detach synchronously. */
     private fun removeCursorImmediately() {
         val view = cursorView
         cursorView = null
         cursorWindowParams = null
-        view?.detachImmediately()
+        if (view == null) return
+        view.detachImmediately()
+        try {
+            if (view.isAttachedToWindow) windowManager?.removeViewImmediate(view)
+        } catch (failure: Exception) {
+            Log.w(TAG, "Cursor overlay immediate detach failed", failure)
+        }
     }
 
 
@@ -635,8 +658,9 @@ class EditorService : Service(), LayoutEditorCallbacks {
         }
     }
 
-    override fun testEditorInGame(view: LayoutEditorView) {
-        if (testingGame || editorView !== view || !view.isAttachedToWindow) return
+    override fun testEditorInGame() {
+        val view = editorView ?: return
+        if (testingGame || !view.isAttachedToWindow) return
         val wm = windowManager ?: return
         try {
             wm.removeView(view)
@@ -731,7 +755,7 @@ class EditorService : Service(), LayoutEditorCallbacks {
         }
     }
 
-    private fun saveLayout(layout: EditorLayout): Long? {
+    private fun saveLayout(layoutJson: String): Long? {
         return try {
             Socket().use { socket ->
                 socket.connect(InetSocketAddress("127.0.0.1", CONFIG_PORT), 1200)
@@ -742,7 +766,7 @@ class EditorService : Service(), LayoutEditorCallbacks {
                 writer.write("AUTH " + token + "\n")
                 writer.flush()
                 if (readEditorBoundedLine(input, 80) != "OK AUTH") return null
-                writer.write("SET " + layoutRevision + " " + layout.toJson() + "\n")
+                writer.write("SET " + layoutRevision + " " + layoutJson + "\n")
                 writer.flush()
                 val reply = readEditorBoundedLine(input, 1024 * 1024).orEmpty()
                 Log.i(TAG, "Layout SET reply=" + reply)
@@ -754,7 +778,7 @@ class EditorService : Service(), LayoutEditorCallbacks {
         }
     }
 
-    override fun finishEditor(save: Boolean, layout: EditorLayout) {
+    override fun finishEditor(save: Boolean, layoutJson: String) {
         if (!save) {
             hideEditor()
             return
@@ -764,7 +788,7 @@ class EditorService : Service(), LayoutEditorCallbacks {
         // Android forbids socket I/O on the UI thread. Keep drawing responsive while
         // the small loopback SET request is performed on a worker thread.
         Thread({
-            val savedRevision = saveLayout(layout)
+            val savedRevision = saveLayout(layoutJson)
             Handler(Looper.getMainLooper()).post {
                 saveInProgress = false
                 if (savedRevision == null) {

@@ -89,7 +89,10 @@ assert "private fun redoLastChange()" in service_source
 assert "redoHistory.add(layout.toJson())" in service_source
 assert "undoHistory.size > 50" in service_source
 assert "redoHistory.clear()" in service_source
-assert "override fun testEditorInGame(view: LayoutEditorView)" in service_source
+assert "override fun testEditorInGame()" in service_source
+assert "override fun finishEditor(save: Boolean, layoutJson: String)" in service_source
+assert "private fun saveLayout(layoutJson: String): Long?" in service_source
+assert "private fun detachCursorAfterFade(view: CursorOverlayView)" in service_source
 assert "mainHandler.postDelayed(restore, 5_000L)" in service_source
 assert "testRestoreRunnable?.let(mainHandler::removeCallbacks)" in service_source
 assert "createEditorLayoutParams()" in service_source
@@ -98,7 +101,7 @@ assert "private val nudgeSteps = floatArrayOf(0.001f, 0.005f, 0.01f, 0.05f)" in 
 assert "selectionBindingRect" in service_source
 assert "selectionRemoveRect" in service_source
 assert "nudgeStepLabels[nudgeStepIndex]" in service_source
-assert "footerButtonBottom = height - dp(14f)" in service_source
+assert "footerButtonBottom = height - dp(16f)" in service_source
 assert "private fun showPresetPicker()" in service_source
 assert "private fun confirmApplyGamePreset(preset: String)" in service_source
 assert "private fun applyGamePreset(preset: String)" in service_source
@@ -194,3 +197,24 @@ assert "val input = socket.getInputStream()" in auth_source
 assert "val input = socket.getInputStream()" in service_source
 
 print("ANDROID_BOOTSTRAP_CONTRACT_OK activity=protected service=private token=64hex cursor_ack=true move_recovery=true mouse_frame_recovery=true")
+
+# Android UI contract: responsive layout, Material-like primitives, localization,
+# channel health (without probing the exclusive touch stream), and accessibility.
+editor_view_source = (editor_source_dir / "LayoutEditorView.kt").read_text(encoding="utf-8")
+main_ui_source = (editor_source_dir / "MainActivity.kt").read_text(encoding="utf-8")
+ui_primitives = (editor_source_dir / "EditorUi.kt").read_text(encoding="utf-8")
+manifest_text = (ROOT / "android-editor/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
+assert "toolbarColumns = min(" in editor_view_source
+assert "val panelTop = footerTop - dp(112f)" in editor_view_source
+assert "modal.width() < dp(500f)" in editor_view_source
+assert "onInitializeAccessibilityNodeInfo" in editor_view_source
+assert "performAccessibilityAction" in editor_view_source
+assert "ACTION_ADD_KEY" in editor_view_source and "ACTION_SAVE" in editor_view_source
+assert "RippleDrawable" in ui_primitives and "GradientDrawable" in ui_primitives
+assert "status_all_services_online" in main_ui_source
+assert 'probeChannel(27186, it, "PING", "PONG")' in main_ui_source
+assert "probeChannel(27183" not in main_ui_source, "touch stream is exclusive and must not be health-probed"
+assert "@style/WayTouchTheme" in manifest_text
+assert (ROOT / "android-editor/src/main/res/values/styles.xml").is_file()
+assert "dashboard_title" in (ROOT / "android-editor/src/main/res/values/strings.xml").read_text()
+assert "dashboard_title" in (ROOT / "android-editor/src/main/res/values-fa/strings.xml").read_text()

@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
@@ -22,100 +23,293 @@ import java.net.Socket
 
 class MainActivity : Activity() {
     private lateinit var permissionButton: Button
-    private lateinit var status: TextView
-    private lateinit var connectionStatus: TextView
+    private lateinit var startButton: Button
+    private lateinit var permissionSummary: TextView
+    private lateinit var notificationSummary: TextView
+    private lateinit var permissionDot: View
+    private lateinit var notificationDot: View
+    private lateinit var connectionHeadline: TextView
+    private lateinit var connectionDetail: TextView
     private lateinit var version: TextView
+    private lateinit var touchRow: StatusRow
+    private lateinit var layoutRow: StatusRow
+    private lateinit var cursorRow: StatusRow
+    private lateinit var mouseRow: StatusRow
+
     private val mainHandler = Handler(Looper.getMainLooper())
     @Volatile private var statusGeneration = 0
+
+    private data class StatusRow(
+        val dot: View,
+        val state: TextView,
+        val detail: TextView
+    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         @Suppress("DEPRECATION")
         run {
-            window.statusBarColor = Color.rgb(7, 13, 22)
-            window.navigationBarColor = Color.rgb(7, 13, 22)
+            window.statusBarColor = EditorUi.BACKGROUND
+            window.navigationBarColor = EditorUi.BACKGROUND
+            window.decorView.systemUiVisibility = 0
         }
-
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(28), dp(24), dp(24))
-            setBackgroundColor(Color.rgb(9, 16, 26))
+        if (Build.VERSION.SDK_INT >= 29) {
+            window.isNavigationBarContrastEnforced = false
+            window.isStatusBarContrastEnforced = false
         }
-        setContentView(ScrollView(this).apply { addView(root) })
-
-        root.addView(TextView(this).apply {
-            text = getString(R.string.app_name)
-            textSize = 30f
-            setTextColor(Color.rgb(235, 244, 251))
-            typeface = android.graphics.Typeface.create("sans-serif-medium", 0)
-            contentDescription = getString(R.string.app_name)
-        })
-        root.addView(TextView(this).apply {
-            text = getString(R.string.main_subtitle)
-            textSize = 14f
-            setTextColor(Color.rgb(126, 164, 188))
-            setPadding(0, dp(3), 0, dp(24))
-        })
-
-        status = TextView(this).apply {
-            textSize = 14f
-            setTextColor(Color.rgb(192, 211, 226))
-            setPadding(dp(14), dp(14), dp(14), dp(14))
-            setBackgroundColor(Color.rgb(20, 34, 48))
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        }
-        root.addView(status, matchWrap())
-
-        connectionStatus = TextView(this).apply {
-            textSize = 13f
-            setTextColor(Color.rgb(130, 222, 196))
-            setPadding(dp(14), dp(14), dp(14), dp(14))
-            setBackgroundColor(Color.rgb(15, 28, 39))
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-            text = getString(R.string.status_checking)
-        }
-        root.addView(connectionStatus, matchWrap())
-
-        version = TextView(this).apply {
-            textSize = 12f
-            setTextColor(Color.rgb(113, 139, 160))
-            setPadding(0, dp(4), 0, dp(10))
-        }
-        root.addView(version, matchWrap())
-
-        root.addView(TextView(this).apply {
-            text = getString(R.string.main_description)
-            textSize = 14f
-            setTextColor(Color.rgb(151, 172, 190))
-            setPadding(0, dp(12), 0, dp(18))
-        })
-
-        permissionButton = Button(this).apply {
-            text = getString(R.string.overlay_permission)
-            contentDescription = text
-            setOnClickListener { requestOverlayPermission() }
-        }
-        root.addView(permissionButton, matchWrap())
-
-        root.addView(Button(this).apply {
-            text = getString(R.string.enable_controls)
-            contentDescription = text
-            setOnClickListener { startEditorService() }
-        }, matchWrap())
-
-        root.addView(Button(this).apply {
-            text = getString(R.string.refresh_status)
-            contentDescription = text
-            setOnClickListener { refreshConnectionStatus() }
-        }, matchWrap())
-
-        root.addView(TextView(this).apply {
-            text = getString(R.string.notification_help)
-            textSize = 12f
-            setTextColor(Color.rgb(113, 139, 160))
-            setPadding(0, dp(16), 0, 0)
-        })
+        setContentView(buildDashboard())
     }
+
+    private fun buildDashboard(): View {
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            setBackgroundColor(EditorUi.BACKGROUND)
+            setPadding(0, 0, 0, dp(18))
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        }
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(24), dp(20), dp(18))
+            layoutDirection = View.LAYOUT_DIRECTION_LOCALE
+        }
+        scroll.addView(page, ScrollView.LayoutParams(
+            ScrollView.LayoutParams.MATCH_PARENT,
+            ScrollView.LayoutParams.WRAP_CONTENT
+        ))
+
+        val brand = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val mark = TextView(this).apply {
+            text = "WT"
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            typeface = android.graphics.Typeface.create("sans-serif-black", 0)
+            background = EditorUi.gradient(this@MainActivity, 0xFF1F8C83.toInt(), 0xFF164D62.toInt(), 15f)
+            elevation = dp(4).toFloat()
+        }
+        brand.addView(mark, LinearLayout.LayoutParams(dp(46), dp(46)))
+        val brandText = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, 0, 0)
+        }
+        brandText.addView(EditorUi.text(this, "WayTouch", 20f, EditorUi.TEXT, true))
+        brandText.addView(EditorUi.label(this, getString(R.string.main_eyebrow), EditorUi.SUBTLE))
+        brand.addView(brandText, LinearLayout.LayoutParams(0, -2, 1f))
+        brand.addView(EditorUi.pill(this, getString(R.string.local_runtime), EditorUi.ACCENT))
+        page.addView(brand)
+        page.addView(space(22))
+
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(20), dp(20), dp(20))
+            background = EditorUi.gradient(
+                this@MainActivity,
+                0xFF182B3D.toInt(),
+                0xFF101A29.toInt(),
+                22f
+            )
+            elevation = dp(3).toFloat()
+        }
+        hero.addView(EditorUi.label(this, getString(R.string.dashboard_overline), EditorUi.ACCENT))
+        hero.addView(space(9))
+        hero.addView(EditorUi.text(this, getString(R.string.dashboard_title), 25f, EditorUi.TEXT, true))
+        hero.addView(space(7))
+        hero.addView(EditorUi.text(
+            this, getString(R.string.dashboard_description), 13f, EditorUi.MUTED
+        ).apply { setLineSpacing(dp(2).toFloat(), 1f) })
+        hero.addView(space(18))
+        connectionHeadline = EditorUi.text(
+            this, getString(R.string.status_checking), 14f, EditorUi.WARNING, true
+        )
+        hero.addView(connectionHeadline)
+        connectionDetail = EditorUi.text(
+            this, getString(R.string.status_probe_hint), 11f, EditorUi.SUBTLE
+        )
+        hero.addView(space(3))
+        hero.addView(connectionDetail)
+        page.addView(hero, cardParams())
+        page.addView(space(20))
+
+        page.addView(sectionHeading(
+            getString(R.string.section_permissions),
+            getString(R.string.section_permissions_detail)
+        ))
+        page.addView(space(9))
+        val permissions = card()
+        val permissionLine = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        permissionDot = statusDot(EditorUi.WARNING)
+        permissionLine.addView(permissionDot, LinearLayout.LayoutParams(dp(9), dp(9)))
+        val permissionText = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(11), 0, 0, 0)
+        }
+        permissionText.addView(EditorUi.text(this, getString(R.string.overlay_permission_title), 14f, EditorUi.TEXT, true))
+        permissionSummary = EditorUi.text(this, getString(R.string.status_checking), 11f, EditorUi.MUTED)
+        permissionText.addView(permissionSummary)
+        permissionLine.addView(permissionText, LinearLayout.LayoutParams(0, -2, 1f))
+        permissions.addView(permissionLine)
+        permissions.addView(space(14))
+        val notificationLine = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        notificationDot = statusDot(EditorUi.WARNING)
+        notificationLine.addView(notificationDot, LinearLayout.LayoutParams(dp(9), dp(9)))
+        val notificationText = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(11), 0, 0, 0)
+        }
+        notificationText.addView(EditorUi.text(this, getString(R.string.notification_permission_title), 14f, EditorUi.TEXT, true))
+        notificationSummary = EditorUi.text(this, getString(R.string.status_checking), 11f, EditorUi.MUTED)
+        notificationText.addView(notificationSummary)
+        notificationLine.addView(notificationText, LinearLayout.LayoutParams(0, -2, 1f))
+        permissions.addView(notificationLine)
+        permissions.addView(space(16))
+        permissionButton = EditorUi.button(
+            this, getString(R.string.overlay_permission), EditorUi.ButtonStyle.SECONDARY
+        ) { requestOverlayPermission() }
+        permissions.addView(permissionButton, LinearLayout.LayoutParams(-1, -2))
+        page.addView(permissions, cardParams())
+        page.addView(space(20))
+
+        page.addView(sectionHeading(
+            getString(R.string.section_connection),
+            getString(R.string.section_connection_detail)
+        ))
+        page.addView(space(9))
+        val connections = card()
+        touchRow = addStatusRow(
+            connections,
+            getString(R.string.channel_touch_title),
+            getString(R.string.channel_touch_detail)
+        )
+        connections.addView(dividerLine())
+        layoutRow = addStatusRow(
+            connections,
+            getString(R.string.channel_layout_title),
+            getString(R.string.channel_layout_detail)
+        )
+        connections.addView(dividerLine())
+        cursorRow = addStatusRow(
+            connections,
+            getString(R.string.channel_cursor_title),
+            getString(R.string.channel_cursor_detail)
+        )
+        connections.addView(dividerLine())
+        mouseRow = addStatusRow(
+            connections,
+            getString(R.string.channel_mouse_title),
+            getString(R.string.channel_mouse_detail)
+        )
+        page.addView(connections, cardParams())
+        page.addView(space(20))
+
+        page.addView(sectionHeading(
+            getString(R.string.section_actions),
+            getString(R.string.section_actions_detail)
+        ))
+        page.addView(space(9))
+        startButton = EditorUi.button(
+            this, getString(R.string.enable_controls), EditorUi.ButtonStyle.PRIMARY
+        ) { startEditorService() }
+        page.addView(startButton, LinearLayout.LayoutParams(-1, -2))
+        page.addView(space(9))
+        val refresh = EditorUi.button(
+            this, getString(R.string.refresh_status), EditorUi.ButtonStyle.SECONDARY
+        ) { refreshConnectionStatus() }
+        page.addView(refresh, LinearLayout.LayoutParams(-1, -2))
+        page.addView(space(14))
+        page.addView(EditorUi.text(
+            this, getString(R.string.notification_help), 12f, EditorUi.SUBTLE
+        ).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+        })
+        page.addView(space(16))
+
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        version = EditorUi.text(this, "", 11f, EditorUi.SUBTLE)
+        footer.addView(version, LinearLayout.LayoutParams(0, -2, 1f))
+        footer.addView(EditorUi.label(this, getString(R.string.footer_security), EditorUi.SUBTLE))
+        page.addView(footer)
+        return scroll
+    }
+
+    private fun card(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(16), dp(16), dp(16))
+        background = EditorUi.shape(this@MainActivity, EditorUi.SURFACE, 18f, EditorUi.BORDER)
+        elevation = dp(2).toFloat()
+    }
+
+    private fun sectionHeading(title: String, subtitle: String): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(EditorUi.text(this@MainActivity, title, 16f, EditorUi.TEXT, true))
+            addView(EditorUi.text(this@MainActivity, subtitle, 11f, EditorUi.SUBTLE))
+        }
+
+    private fun addStatusRow(parent: LinearLayout, title: String, subtitle: String): StatusRow {
+        val line = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, dp(10))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        }
+        val dot = statusDot(EditorUi.WARNING)
+        line.addView(dot, LinearLayout.LayoutParams(dp(9), dp(9)))
+        val labels = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(11), 0, dp(8), 0)
+        }
+        labels.addView(EditorUi.text(this, title, 13f, EditorUi.TEXT, true))
+        val detail = EditorUi.text(this, subtitle, 10.5f, EditorUi.SUBTLE)
+        labels.addView(detail)
+        line.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
+        val state = EditorUi.text(this, getString(R.string.status_checking), 10.5f, EditorUi.WARNING, true).apply {
+            gravity = Gravity.CENTER
+        }
+        line.addView(state, LinearLayout.LayoutParams(-2, -2))
+        parent.addView(line, LinearLayout.LayoutParams(-1, -2))
+        return StatusRow(dot, state, detail)
+    }
+
+    private fun setRowState(row: StatusRow, label: String, color: Int) {
+        row.state.text = label
+        row.state.setTextColor(color)
+        row.dot.background = EditorUi.shape(this, color, 12f, color)
+        row.dot.contentDescription = label
+    }
+
+    private fun statusDot(color: Int): View = View(this).apply {
+        background = EditorUi.shape(this@MainActivity, color, 12f, color)
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    private fun dividerLine(): View = EditorUi.divider(this).apply {
+        alpha = 0.75f
+        layoutParams = LinearLayout.LayoutParams(-1, dp(1))
+    }
+
+    private fun space(height: Int): View = View(this).apply {
+        layoutParams = LinearLayout.LayoutParams(-1, dp(height))
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    private fun cardParams(): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(-1, -2)
+
+    private fun dp(value: Int): Int = EditorUi.dp(this, value.toFloat())
 
     override fun onResume() {
         super.onResume()
@@ -127,44 +321,96 @@ class MainActivity : Activity() {
         val overlay = Settings.canDrawOverlays(this)
         val notifications = getSystemService(android.app.NotificationManager::class.java)
             .areNotificationsEnabled()
-        status.text = buildString {
-            append(if (overlay) "✓ " else "• ")
-            append(getString(if (overlay) R.string.overlay_granted else R.string.overlay_required))
-            append("\n")
-            append(if (notifications) "✓ " else "• ")
-            append(getString(if (notifications) R.string.notifications_enabled else R.string.notifications_disabled))
-        }
+        permissionSummary.text = getString(
+            if (overlay) R.string.overlay_granted else R.string.overlay_required
+        )
+        permissionSummary.setTextColor(if (overlay) EditorUi.SUCCESS else EditorUi.WARNING)
+        permissionDot.background = EditorUi.shape(
+            this, if (overlay) EditorUi.SUCCESS else EditorUi.WARNING, 12f,
+            if (overlay) EditorUi.SUCCESS else EditorUi.WARNING
+        )
+        notificationSummary.text = getString(
+            if (notifications) R.string.notifications_enabled else R.string.notifications_disabled
+        )
+        notificationSummary.setTextColor(if (notifications) EditorUi.SUCCESS else EditorUi.WARNING)
+        notificationDot.background = EditorUi.shape(
+            this, if (notifications) EditorUi.SUCCESS else EditorUi.WARNING, 12f,
+            if (notifications) EditorUi.SUCCESS else EditorUi.WARNING
+        )
         permissionButton.visibility = if (overlay) View.GONE else View.VISIBLE
+        startButton.isEnabled = overlay
+        startButton.alpha = if (overlay) 1f else 0.48f
+
         val versionName = try {
             @Suppress("DEPRECATION")
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "2.0.0"
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "2.1.1"
         } catch (_: Exception) {
-            "2.0.0"
+            "2.1.1"
         }
         version.text = getString(R.string.status_version, versionName, Build.VERSION.SDK_INT)
     }
 
     private fun refreshConnectionStatus() {
         val generation = ++statusGeneration
-        connectionStatus.text = getString(R.string.status_checking)
+        connectionHeadline.text = getString(R.string.status_checking)
+        connectionHeadline.setTextColor(EditorUi.WARNING)
+        connectionDetail.text = getString(R.string.status_probe_hint)
+        setRowState(touchRow, getString(R.string.status_exclusive), EditorUi.WARNING)
+        setRowState(layoutRow, getString(R.string.status_checking), EditorUi.WARNING)
+        setRowState(cursorRow, getString(R.string.status_checking), EditorUi.WARNING)
+        setRowState(mouseRow, getString(R.string.status_checking), EditorUi.WARNING)
+
         Thread({
             val token = getSharedPreferences("waytouch_ipc", MODE_PRIVATE)
                 .getString("session_token", null)
-            val layoutReady = token?.let { probeChannel(27184, it, "GET", "{") } ?: false
-            val cursorReady = token?.let { probeChannel(27185, it, "PING", "PONG") } ?: false
-            val result = if (token == null) {
-                getString(R.string.session_missing)
-            } else {
-                getString(
-                    if (layoutReady) R.string.layout_connected else R.string.layout_unavailable
-                ) + "\n" + getString(
-                    if (cursorReady) R.string.cursor_connected else R.string.cursor_unavailable
-                )
-            }
+            val layoutReady = token?.let {
+                probeChannel(27184, it, "GET", "JSON")
+            } ?: false
+            val cursorReady = token?.let {
+                probeChannel(27185, it, "PING", "PONG")
+            } ?: false
+            val mouseReady = token?.let {
+                probeChannel(27186, it, "PING", "PONG")
+            } ?: false
+
             mainHandler.post {
-                if (!isFinishing && generation == statusGeneration) {
-                    connectionStatus.text = result
+                if (isFinishing || generation != statusGeneration) return@post
+                if (token == null) {
+                    connectionHeadline.text = getString(R.string.session_missing)
+                    connectionHeadline.setTextColor(EditorUi.WARNING)
+                    connectionDetail.text = getString(R.string.status_start_host_first)
+                    setRowState(touchRow, getString(R.string.status_no_session), EditorUi.SUBTLE)
+                    setRowState(layoutRow, getString(R.string.status_unavailable), EditorUi.DANGER)
+                    setRowState(cursorRow, getString(R.string.status_unavailable), EditorUi.DANGER)
+                    setRowState(mouseRow, getString(R.string.status_unavailable), EditorUi.DANGER)
+                    return@post
                 }
+
+                val online = listOf(layoutReady, cursorReady, mouseReady).count { it }
+                val allOnline = online == 3
+                connectionHeadline.text = getString(
+                    if (allOnline) R.string.status_all_services_online
+                    else R.string.status_some_services_online,
+                    online
+                )
+                connectionHeadline.setTextColor(if (allOnline) EditorUi.SUCCESS else EditorUi.WARNING)
+                connectionDetail.text = getString(R.string.status_touch_not_probed)
+                setRowState(touchRow, getString(R.string.status_exclusive), EditorUi.WARNING)
+                setRowState(
+                    layoutRow,
+                    getString(if (layoutReady) R.string.status_online else R.string.status_unavailable),
+                    if (layoutReady) EditorUi.SUCCESS else EditorUi.DANGER
+                )
+                setRowState(
+                    cursorRow,
+                    getString(if (cursorReady) R.string.status_online else R.string.status_unavailable),
+                    if (cursorReady) EditorUi.SUCCESS else EditorUi.DANGER
+                )
+                setRowState(
+                    mouseRow,
+                    getString(if (mouseReady) R.string.status_online else R.string.status_unavailable),
+                    if (mouseReady) EditorUi.SUCCESS else EditorUi.DANGER
+                )
             }
         }, "waytouch-main-status").apply {
             isDaemon = true
@@ -172,24 +418,27 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun probeChannel(port: Int, token: String, command: String, expected: String): Boolean {
-        return try {
-            Socket().use { socket ->
-                socket.connect(InetSocketAddress("127.0.0.1", port), 450)
-                socket.soTimeout = 650
-                val input = socket.getInputStream()
-                val output = socket.getOutputStream()
-                output.write(("AUTH " + token + "\n").toByteArray(Charsets.US_ASCII))
-                output.flush()
-                if (readBoundedLine(input, 80) != "OK AUTH") return false
-                output.write((command + "\n").toByteArray(Charsets.US_ASCII))
-                output.flush()
-                val reply = readBoundedLine(input, 1024 * 1024) ?: return false
-                if (expected == "{") reply.startsWith("{") else reply == expected
-            }
-        } catch (_: Exception) {
-            false
+    private fun probeChannel(
+        port: Int,
+        token: String,
+        command: String,
+        expected: String
+    ): Boolean = try {
+        Socket().use { socket ->
+            socket.connect(InetSocketAddress("127.0.0.1", port), 450)
+            socket.soTimeout = 650
+            val input = socket.getInputStream()
+            val output = socket.getOutputStream()
+            output.write(("AUTH " + token + "\n").toByteArray(Charsets.US_ASCII))
+            output.flush()
+            if (readBoundedLine(input, 80) != "OK AUTH") return false
+            output.write((command + "\n").toByteArray(Charsets.US_ASCII))
+            output.flush()
+            val reply = readBoundedLine(input, 1024 * 1024) ?: return false
+            if (expected == "JSON") reply.startsWith("{") else reply == expected
         }
+    } catch (_: Exception) {
+        false
     }
 
     private fun readBoundedLine(input: InputStream, maxBytes: Int): String? {
@@ -209,38 +458,45 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
             val intent = Intent(
                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                Uri.parse("package:$packageName")
+                Uri.parse("package:" + packageName)
             )
+            @Suppress("DEPRECATION")
             startActivityForResult(intent, REQUEST_OVERLAY)
         }
     }
 
     private fun startEditorService() {
         if (!Settings.canDrawOverlays(this)) {
-            Toast.makeText(applicationContext, getString(R.string.permission_toast), Toast.LENGTH_LONG).show()
+            Toast.makeText(
+                applicationContext,
+                getString(R.string.permission_toast),
+                Toast.LENGTH_LONG
+            ).show()
             requestOverlayPermission()
             return
         }
         val intent = Intent(this, EditorService::class.java)
             .setAction(EditorService.ACTION_START)
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
-            Toast.makeText(applicationContext, getString(R.string.service_enabled), Toast.LENGTH_SHORT).show()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(intent)
+            } else {
+                startService(intent)
+            }
+            Toast.makeText(
+                applicationContext,
+                getString(R.string.service_enabled),
+                Toast.LENGTH_SHORT
+            ).show()
             mainHandler.postDelayed({ refreshConnectionStatus() }, 500)
         } catch (failure: Exception) {
-            Toast.makeText(applicationContext, failure.message ?: "WayTouch could not start.", Toast.LENGTH_LONG).show()
+            Toast.makeText(
+                applicationContext,
+                failure.message ?: getString(R.string.start_failed),
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
-
-    private fun matchWrap(): LinearLayout.LayoutParams =
-        LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply {
-            bottomMargin = dp(12)
-        }
-
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     companion object {
         private const val REQUEST_OVERLAY = 51
