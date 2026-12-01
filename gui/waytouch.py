@@ -177,6 +177,7 @@ class WayTouchBackend(QObject):
     profileFilesChanged = Signal()
     dirtyChanged = Signal()
     controllerStateChanged = Signal()
+    mouseMappingSuspendedChanged = Signal()
     serverStateChanged = Signal()
     deviceSummaryChanged = Signal()
     logChanged = Signal()
@@ -203,6 +204,8 @@ class WayTouchBackend(QObject):
         self._probe_process: QProcess | None = None
         self._status_probe_thread: _StatusProbeWorker | None = None
         self._controller_state = "Stopped"
+        self._mouse_mapping_suspended = False
+        self._controller_line_buffer = ""
         self._server_state = "Checking"
         self._server_ready = False
         self._device_summary = "Input devices have not been scanned."
@@ -239,6 +242,10 @@ class WayTouchBackend(QObject):
     @Property(str, notify=controllerStateChanged)
     def controllerState(self) -> str:
         return self._controller_state
+
+    @Property(bool, notify=mouseMappingSuspendedChanged)
+    def mouseMappingSuspended(self) -> bool:
+        return self._mouse_mapping_suspended
 
     @Property(bool, notify=controllerStateChanged)
     def controllerRunning(self) -> bool:
@@ -1055,23 +1062,61 @@ class WayTouchBackend(QObject):
 
     def _read_process_output(self, process: QProcess, label: str) -> None:
         data = bytes(process.readAllStandardOutput()).decode("utf-8", errors="replace")
-        if data:
-            self._append_log(data)
-            if label == "controller":
-                if "CONTROL_SESSION_INTERRUPTED" in data:
-                    self._set_controller_state("Reconnecting")
-                    self._set_status(
-                        "Android/input link interrupted; WayTouch is reconnecting automatically…"
-                    )
-                if "Connected to Android WTCH v2" in data and self._controller_state == "Reconnecting":
-                    self._set_controller_state("Connected")
-                    self._set_status("Android connection restored; press F1 to capture the mouse.")
-                if "MOUSE_CAPTURE state=active" in data or "exclusive input capture active" in data.lower():
-                    self._set_controller_state("Capturing")
-                    self._set_status("Mouse captured by Android.")
-                elif "MOUSE_CAPTURE state=inactive" in data:
-                    self._set_controller_state("Connected")
-                    self._set_status("Mouse released to the host; Android link remains connected.")
+        if not data:
+            return
+        self._append_log(data)
+        if label == "controller":
+            self._consume_controller_output(data)
+
+    def _consume_controller_output(self, data: str, flush: bool = False) -> None:
+        """Parse controller state events in order, even when QProcess splits lines."""
+        combined = self._controller_line_buffer + data
+        records = combined.splitlines(keepends=True)
+        self._controller_line_buffer = ""
+        if records and not records[-1].endswith(("\n", "\r")) and not flush:
+            self._controller_line_buffer = records.pop()
+
+        for record in records:
+            self._handle_controller_line(record.strip())
+
+        if flush and self._controller_line_buffer:
+            self._handle_controller_line(self._controller_line_buffer.strip())
+            self._controller_line_buffer = ""
+
+    def _handle_controller_line(self, line: str) -> None:
+        if not line:
+            return
+        if "CONTROL_SESSION_INTERRUPTED" in line:
+            self._set_controller_state("Reconnecting")
+            self._set_status(
+                "Android/input link interrupted; WayTouch is reconnecting automatically…"
+            )
+        elif "Connected to Android WTCH v2" in line:
+            if self._controller_state == "Reconnecting":
+                self._set_controller_state("Connected")
+                self._set_status("Android connection restored; press F1 to capture the mouse.")
+
+        if "MOUSE_CAPTURE state=active" in line or "exclusive input capture active" in line.lower():
+            self._set_controller_state("Capturing")
+            self._set_status("Mouse captured by Android.")
+        elif "MOUSE_CAPTURE state=inactive" in line:
+            self._set_controller_state("Connected")
+            self._set_status("Mouse released to the host; Android link remains connected.")
+
+        if "MOUSE_BUTTON_MAPPING state=disabled" in line:
+            self._set_mouse_mapping_suspended(True)
+            self._set_status(
+                "Mouse-button mapping suspended (F2). Press F2 again to resume; F1 capture is independent."
+            )
+        elif "MOUSE_BUTTON_MAPPING state=enabled" in line:
+            self._set_mouse_mapping_suspended(False)
+            self._set_status("Mouse-button mapping resumed (F2).")
+
+    def _set_mouse_mapping_suspended(self, value: bool) -> None:
+        value = bool(value)
+        if self._mouse_mapping_suspended != value:
+            self._mouse_mapping_suspended = value
+            self.mouseMappingSuspendedChanged.emit()
 
     def _process_error(self, process: QProcess, label: str, error: QProcess.ProcessError) -> None:
         self._append_log(f"{label.upper()} PROCESS ERROR ({error.name}): {process.errorString()}")
@@ -1138,6 +1183,8 @@ class WayTouchBackend(QObject):
         process.setProgram(str(HOST))
         process.setArguments(["control", str(self._profile_path)])
         self._append_log("PREFLIGHT: " + details)
+        self._controller_line_buffer = ""
+        self._set_mouse_mapping_suspended(False)
         process.started.connect(lambda: self._set_controller_state("Starting"))
         process.finished.connect(self._controller_finished)
         self._controller = process
@@ -1155,6 +1202,7 @@ class WayTouchBackend(QObject):
         process = self._controller
         if process is not None:
             self._read_process_output(process, "controller")
+            self._consume_controller_output("", flush=True)
             self._append_log(f"Controller exited: code={code}, status={status.name}. Input handles released.")
             process.deleteLater()
         self._controller = None
@@ -1171,6 +1219,8 @@ class WayTouchBackend(QObject):
                     )
             except (OSError, json.JSONDecodeError, ValueError) as exc:
                 self._append_log(f"PROFILE RELOAD WARNING: {exc}")
+        self._set_mouse_mapping_suspended(False)
+        self._controller_line_buffer = ""
         self._set_controller_state("Stopped")
         self._set_status("Controller stopped; physical input devices released.")
         if self._quit_after_stop:

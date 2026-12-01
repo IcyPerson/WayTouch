@@ -380,6 +380,41 @@ ApplicationWindow {
 
                     Item { Layout.fillWidth: true }
                 }
+
+                Rectangle {
+                    id: mappingSuspendedBanner
+                    objectName: "mappingSuspendedBanner"
+                    visible: wayTouchApi.mouseMappingSuspended
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: visible ? 46 : 0
+                    radius: 11
+                    color: "#332c1b"
+                    border.width: visible ? 1 : 0
+                    border.color: "#9b713b"
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 13
+                        anchors.rightMargin: 13
+                        spacing: 10
+
+                        StatusDot { dotColor: "#e9ae58" }
+                        Label {
+                            text: "MAPPING SUSPENDED"
+                            color: "#f0c27e"
+                            font.pixelSize: 10
+                            font.weight: Font.Bold
+                            font.letterSpacing: 1.0
+                        }
+                        Label {
+                            text: "Mouse-button mapping is paused. Press F2 again to resume. F1 capture is independent."
+                            color: "#e1cba9"
+                            font.pixelSize: 11
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                    }
+                }
             }
         }
 
