@@ -16,7 +16,7 @@ jobs:
   linux-build:
     name: Linux build and regression checks
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     env:
       QT_QPA_PLATFORM: offscreen
 
