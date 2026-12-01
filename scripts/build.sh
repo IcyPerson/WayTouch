@@ -89,7 +89,7 @@ QT_QPA_PLATFORM=offscreen "$PYTHON_BIN" "$ROOT/gui/test_qml.py"
 QT_QPA_PLATFORM=offscreen "$PYTHON_BIN" "$ROOT/gui/test_backend_conflict.py"
 QT_QPA_PLATFORM=offscreen "$PYTHON_BIN" "$ROOT/gui/test_controller_state.py"
 QT_QPA_PLATFORM=offscreen "$PYTHON_BIN" "$ROOT/gui/test_profile_shapes.py"
-bash -n "$ROOT/scripts/start-server.sh" "$ROOT/scripts/waytouch-gui" "$ROOT/scripts/install-desktop.sh" "$ROOT/scripts/build-android-editor.sh" "$ROOT/scripts/install-android-editor.sh" "$ROOT/scripts/install-release.sh" "$ROOT/scripts/install-from-release.sh" "$ROOT/scripts/install-kotlin.sh" "$ROOT/scripts/setup-dev.sh" "$ROOT/scripts/doctor.sh"
+bash -n "$ROOT/scripts/start-server.sh" "$ROOT/scripts/waytouch-gui" "$ROOT/scripts/install-desktop.sh" "$ROOT/scripts/build-android-editor.sh" "$ROOT/scripts/install-android-editor.sh" "$ROOT/scripts/install-release.sh" "$ROOT/scripts/install-from-release.sh" "$ROOT/scripts/release.sh" "$ROOT/scripts/install-kotlin.sh" "$ROOT/scripts/setup-dev.sh" "$ROOT/scripts/doctor.sh"
 
 echo "[7/7] Building the Android notification layout editor APK"
 bash "$ROOT/scripts/build-android-editor.sh"
