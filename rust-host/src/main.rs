@@ -1325,9 +1325,8 @@ fn run_control_session(profile_path: PathBuf) -> Result<(), Box<dyn std::error::
                         }
                         if previous_aim_state {
                             previous_aim_state = false;
-                            if let Some(mouse) = android_mouse.as_ref() {
-                                mouse.set_aiming(false);
-                            }
+                            // The capture path above already disabled native hover.
+                            // Do not re-enable it while the physical mouse is gone.
                             println!("AIM_LOCK state=unlocked source=F2 reason=mouse_disconnected");
                         }
                         android_cursor.device_removed();
