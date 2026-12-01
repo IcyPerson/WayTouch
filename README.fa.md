@@ -77,40 +77,29 @@ WayTouch امکان کنترل برنامه‌ها و بازی‌های اندر
 
 ## نصب نسخهٔ منتشرشده
 
-در صفحهٔ [Releases](https://github.com/IcyPerson/WayTouch/releases) بستهٔ نصب Linux x86_64، فایل DEX سرویس اندروید، APK ویرایشگر، checksumها و نصب‌کنندهٔ خودکار قرار می‌گیرند.
+خروجی اصلی Linux یک **AppImage مستقل برای x86_64** است. رابط دسکتاپ Qt، فایل اجرایی Rust، سرویس Android با فرمت DEX و APK ویرایشگر در آن قرار دارند. برای اتصال به محیط اندروید، Waydroid و ADB باید روی سیستم نصب باشند.
 
-برای دانلود و نصب آخرین نسخه:
-
-```bash
-curl -fL https://github.com/IcyPerson/WayTouch/releases/latest/download/install-waytouch.sh -o install-waytouch.sh
-bash install-waytouch.sh
-```
-
-نصب‌کننده ابتدا SHA-256 بسته را بررسی می‌کند، سپس WayTouch را در مسیر `~/.local/share/waytouch` نصب می‌کند، محیط Python مجزا و میان‌بر منوی برنامه‌ها را می‌سازد و اگر دستگاه Waydroid/ADB متصل باشد ویرایشگر اندروید را نیز نصب می‌کند. پوشهٔ `profiles/` هنگام ارتقا حفظ می‌شود. برای ردکردن نصب Android از `bash install-waytouch.sh --no-android` استفاده کنید.
-
-پس از روشن‌کردن Waydroid، سرویس Android را اجرا کنید:
+آخرین نسخه را دانلود و اجرا کنید:
 
 ```bash
-~/.local/share/waytouch/scripts/start-server.sh
+mkdir -p "$HOME/Applications"
+curl -fL https://github.com/IcyPerson/WayTouch/releases/latest/download/WayTouch-x86_64.AppImage \
+  -o "$HOME/Applications/WayTouch-x86_64.AppImage"
+chmod +x "$HOME/Applications/WayTouch-x86_64.AppImage"
+"$HOME/Applications/WayTouch-x86_64.AppImage"
 ```
+
+اگر FUSE روی سیستم فعال نیست، از حالت استخراج و اجرا استفاده کنید:
+
+```bash
+APPIMAGE_EXTRACT_AND_RUN=1 "$HOME/Applications/WayTouch-x86_64.AppImage"
+```
+
+خود AppImage فقط‌خواندنی است. پروفایل‌های قابل‌ویرایش در مسیر `$XDG_CONFIG_HOME/waytouch/profiles` (معمولاً `~/.config/waytouch/profiles`) ذخیره می‌شوند. وضعیت layout اندروید و توکن IPC در `$XDG_STATE_HOME/waytouch` (معمولاً `~/.local/state/waytouch`) قرار می‌گیرند؛ جایگزین‌کردن فایل AppImage این اطلاعات را حذف نمی‌کند.
+
+پس از روشن‌کردن Waydroid و اتصال ADB، سرویس Android را از رابط برنامه اجرا کنید.
 
 تا زمانی که کلید پایدار امضای Android در Secrets مخزن تنظیم نشده باشد، APK انتشار با کلید Debug امضا می‌شود؛ این نسخه برای نصب تازه و آزمایش مناسب است. برای ارتقای بدون حذف برنامه، همهٔ نسخه‌ها باید با همان کلید Release امضا شوند.
-
-### انتشار نسخه با یک دستور
-
-برای انتشار نسخهٔ بعدی، ابتدا GitHub CLI را یک‌بار متصل کن:
-
-```bash
-gh auth login
-```
-
-سپس از یک checkout تمیز اجرا کن:
-
-```bash
-make release
-```
-
-حالت پیش‌فرض نسخهٔ Patch را افزایش می‌دهد. برای نسخهٔ Minor یا Major از `./scripts/release.sh minor` یا `./scripts/release.sh major` استفاده کن؛ نسخهٔ مشخص نیز با `./scripts/release.sh --version 2.2.0` قابل تعیین است. اسکریپت شاخهٔ `main` را به‌روز می‌کند، `make build` را اجرا می‌کند، شماره و نام نسخهٔ Android را افزایش می‌دهد، commit و tag می‌سازد، هر دو را به‌صورت اتمیک Push می‌کند و تا انتشار فایل‌ها توسط GitHub Actions صبر می‌کند. گزینهٔ `--dry-run` فقط برنامهٔ انتشار را نمایش می‌دهد و `--skip-build` بیلد محلی را رد می‌کند تا CI آن را انجام دهد.
 
 ## آماده‌سازی محیط توسعه
 
