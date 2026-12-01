@@ -27,7 +27,7 @@ BUILD_MODE="${WAYTOUCH_BUILD_MODE:-debug}"
 DEBUG_KEYSTORE="$HOME/.local/share/waytouch/android-editor-debug.keystore"
 APK="$WORK/waytouch-editor.apk"
 
-for tool in "$KOTLINC" javac keytool jar zip unzip java curl; do
+for tool in "$KOTLINC" javac keytool jar zip unzip java curl sha256sum; do
   command -v "$tool" >/dev/null || { echo "Missing tool: $tool" >&2; exit 1; }
 done
 [[ -f "$ANDROID_JAR" ]] || { echo "Missing Android API jar: $ANDROID_JAR" >&2; exit 1; }
@@ -35,6 +35,10 @@ BUILD_TOOLS="$ANDROID_HOME/build-tools/$WAYTOUCH_BUILD_TOOLS"
 [[ -x "$BUILD_TOOLS/aapt" && -x "$BUILD_TOOLS/apksigner" ]] || {
   echo "Android build-tools $WAYTOUCH_BUILD_TOOLS (aapt + apksigner) are required." >&2; exit 1;
 }
+if [[ -s "$R8_JAR" ]] && ! printf '%s  %s\n' "$WAYTOUCH_R8_SHA256" "$R8_JAR" | sha256sum --check --status; then
+  echo "Cached D8/R8 jar failed SHA-256 verification; removing it." >&2
+  rm -f "$R8_JAR"
+fi
 if [[ ! -s "$R8_JAR" ]]; then
   mkdir -p "$(dirname "$R8_JAR")"
   temporary="$R8_JAR.tmp.$$"

@@ -161,6 +161,8 @@ assert 'writeReply(output, "PONG")' in layout_server
 # interval (LayoutStream::request), otherwise every idle period predictably
 # ends with the server dropping the connection right before the PING lands.
 assert "client.soTimeout = 15000" in layout_server
+assert "F1 capture, F2 camera Aim" in layout_server
+assert "reserved F1/F2/F3" not in layout_server
 assert "var consumed = 0" in service_source
 assert "consumed > maxBytes" in service_source
 protocol = (ROOT / "android-server/src/main/kotlin/com/waytouch/Protocol.kt").read_text()
@@ -168,6 +170,13 @@ assert "if (next == 0L) 1L else next" in protocol
 assert "state.lastSequence >= 0xffff_ffffL" in mouse_server
 rust_input = (ROOT / "rust-host/src/input.rs").read_text()
 rust_main = (ROOT / "rust-host/src/main.rs").read_text()
+assert "capture_key=F1 aim_key=F2" in rust_main
+assert "KEY_F3" not in rust_main and "HOTKEY_F3" not in rust_main
+rust_mapping = (ROOT / "rust-host/src/mapping.rs").read_text()
+reserved_codes = rust_mapping.split("const RESERVED_EMERGENCY_CODES", 1)[1].split("];", 1)[0]
+assert "KeyCode::KEY_F3.0" not in reserved_codes
+assert "sha256sum --check --status" in (ROOT / "scripts/build.sh").read_text()
+assert "sha256sum --check --status" in (ROOT / "scripts/build-android-editor.sh").read_text()
 normalized_input = " ".join(rust_input.split())
 assert "self.motion_counters.dropped.fetch_add(1, Ordering::Relaxed)" in normalized_input
 assert "self.motion_counters .coalesced .fetch_add(1, Ordering::Relaxed)" in normalized_input
@@ -236,7 +245,11 @@ assert "setAxisValue(MotionEvent.AXIS_HSCROLL, 0f)" in touch_injector_source
 assert "ACK_MAGIC_BYTES" in touch_injector_source
 assert "client.soTimeout = 10_000" in mouse_server_source
 assert "receiver.recv_timeout(Duration::from_secs(3))" in mouse_transport_source
-assert "position_query_frame(last_buttons)" in mouse_transport_source
+assert "position_query_frame(restore_state)" in mouse_transport_source
+assert "MAX_PENDING_TRANSITIONS: usize = 256" in mouse_transport_source
+assert "enqueue_offline_transition" in mouse_transport_source
+assert "requeue_failed_transition" in mouse_transport_source
+assert "updates_button_snapshot" in mouse_transport_source
 assert "wire_axis(frame.relative_x, 8192.0)" in mouse_transport_source
 assert "wire_axis(frame.vertical_scroll, 1000.0)" in mouse_transport_source
 assert "getSharedPreferences" not in main_report

@@ -30,94 +30,30 @@ const LAYOUT_ADDRESS: &str = "127.0.0.1:27184";
 const EV_KEY: u16 = 1;
 const KEY_F1: u16 = 59;
 const KEY_F2: u16 = 60;
-const KEY_F3: u16 = 61;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MouseButtonRoute {
     Mapped,
-    Native,
     Drop,
 }
 
-/// F2 controls only mouse-button touch mapping. Native button presses that
-/// began while mapping was disabled keep their matching release even if F2
-/// is toggled back on before the physical button is released.
-struct MouseButtonMappingState {
-    enabled: bool,
+/// Mouse-button bindings stay enabled while capture is active. This state only
+/// pairs each valid press with its matching release to reject orphan/repeat edges.
+#[derive(Default)]
+struct MouseButtonRoutingState {
     mapped_held: HashSet<u16>,
-    cancelled_until_release: HashSet<u16>,
-    native_held: HashSet<u16>,
 }
 
-impl Default for MouseButtonMappingState {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            mapped_held: HashSet::new(),
-            cancelled_until_release: HashSet::new(),
-            native_held: HashSet::new(),
-        }
-    }
-}
-
-impl MouseButtonMappingState {
-    fn toggle(&mut self) -> bool {
-        self.enabled = !self.enabled;
-        self.enabled
-    }
-
-    fn cancel_mapped_held(&mut self) {
-        self.cancelled_until_release
-            .extend(self.mapped_held.drain());
-    }
-
+impl MouseButtonRoutingState {
     fn clear_held(&mut self) {
         self.mapped_held.clear();
-        self.cancelled_until_release.clear();
-        self.native_held.clear();
     }
 
     fn route(&mut self, code: u16, value: i32) -> MouseButtonRoute {
-        if value != 0 && value != 1 {
-            return MouseButtonRoute::Drop;
-        }
-
-        if self.cancelled_until_release.contains(&code) {
-            if value == 0 {
-                self.cancelled_until_release.remove(&code);
-            }
-            return MouseButtonRoute::Drop;
-        }
-
-        if self.mapped_held.contains(&code) {
-            if value == 0 {
-                self.mapped_held.remove(&code);
-                return if self.enabled {
-                    MouseButtonRoute::Mapped
-                } else {
-                    MouseButtonRoute::Drop
-                };
-            }
-            return MouseButtonRoute::Drop;
-        }
-
-        if self.native_held.contains(&code) {
-            if value == 0 {
-                self.native_held.remove(&code);
-            }
-            return MouseButtonRoute::Native;
-        }
-
-        if value == 0 {
-            return MouseButtonRoute::Drop;
-        }
-
-        if self.enabled {
-            self.mapped_held.insert(code);
-            MouseButtonRoute::Mapped
-        } else {
-            self.native_held.insert(code);
-            MouseButtonRoute::Native
+        match value {
+            1 if self.mapped_held.insert(code) => MouseButtonRoute::Mapped,
+            0 if self.mapped_held.remove(&code) => MouseButtonRoute::Mapped,
+            _ => MouseButtonRoute::Drop,
         }
     }
 }
@@ -936,14 +872,14 @@ fn run_control_session(profile_path: PathBuf) -> Result<(), Box<dyn std::error::
         MouseLookEngine::with_display(profile.mouse.clone(), display_width, display_height);
     let mut android_cursor =
         AndroidCursor::new(profile.mouse.cursor.clone(), display_width, display_height);
-    // F1 exclusively transfers physical mouse ownership between GNOME and
-    // Android. F2 independently toggles only mapped mouse-button actions.
-    // F3 retains the separate optional camera-aim lock.
+    // F1 transfers physical mouse ownership between GNOME and Android.
+    // F2 toggles camera Aim while captured; mouse-button mappings stay enabled.
+    // F3 has no WayTouch hotkey action and remains available as a normal key.
     android_cursor.set_active(false, 0);
     let mut pointer_capture_active = false;
-    let mut mouse_button_mapping = MouseButtonMappingState::default();
+    let mut mouse_button_mapping = MouseButtonRoutingState::default();
     println!(
-        "MOUSE_CONFIG mode={:?} capture_key=F1 mouse_button_mapping_key=F2 aim_key=F3 host_cursor_lock=disabled",
+        "MOUSE_CONFIG mode={:?} capture_key=F1 aim_key=F2 mouse_button_mapping=always_enabled host_cursor_lock=disabled",
         profile.mouse.look.mode
     );
     let mut mouse_input_seen = false;
@@ -1069,13 +1005,17 @@ fn run_control_session(profile_path: PathBuf) -> Result<(), Box<dyn std::error::
                             })
                         }
                     };
+                    let was_aiming = previous_aim_state;
                     mouse_look.release_all_with_touch(&mut send_mouse, &mut send_camera_touch)?;
+                    if was_aiming {
+                        println!("AIM_LOCK state=unlocked source=F1 reason=mouse_capture_released");
+                    }
                     previous_aim_state = false;
                     aim_owner = None;
                     android_cursor.set_aiming(false, timestamp_micros);
 
-                    // Release mapped controls belonging to mouse devices. The
-                    // F2 mapping preference itself is intentionally preserved.
+                    // Release mapped controls belonging to mouse devices.
+                    // Mouse-button mappings remain enabled for the next capture.
                     for path in paths.iter().filter(|path| profile.is_mouse_device(path)) {
                         mapper.handle_message(
                             input::DeviceMessage::Removed { path: path.clone() },
@@ -1116,50 +1056,9 @@ fn run_control_session(profile_path: PathBuf) -> Result<(), Box<dyn std::error::
                 }
                 _ => None,
             };
-            if f2_timestamp.is_some() {
-                let enabled = mouse_button_mapping.toggle();
-                if !enabled {
-                    // End any mouse-button touch already in progress. F1 mouse
-                    // capture, Android cursor, camera aim and keyboard mapping
-                    // are deliberately left untouched.
-                    for path in paths.iter().filter(|path| profile.is_mouse_device(path)) {
-                        mapper.handle_message(
-                            input::DeviceMessage::Removed { path: path.clone() },
-                            &mut |action, index, pointers| {
-                                client
-                                    .send(action, index, pointers)
-                                    .map_err(|e| e.to_string())
-                            },
-                        )?;
-                    }
-                    mouse_button_mapping.cancel_mapped_held();
-                }
-                println!(
-                    "MOUSE_BUTTON_MAPPING state={} source=F2",
-                    if enabled { "enabled" } else { "disabled" }
-                );
-            }
-
-            let f3_timestamp = match &mut message {
-                input::DeviceMessage::Frame(frame) if profile.is_keyboard_device(&frame.path) => {
-                    let mut pressed = false;
-                    frame.events.retain(|event| {
-                        if event.event_type == EV_KEY && event.code == KEY_F3 {
-                            if event.value == 1 {
-                                pressed = true;
-                            }
-                            false
-                        } else {
-                            true
-                        }
-                    });
-                    pressed.then_some((frame.timestamp_micros, frame.path.clone()))
-                }
-                _ => None,
-            };
-            if let Some((timestamp_micros, source_path)) = f3_timestamp {
+            if let Some((timestamp_micros, source_path)) = f2_timestamp {
                 if !pointer_capture_active {
-                    println!("HOTKEY_F3_IGNORED reason=mouse_capture_inactive");
+                    println!("HOTKEY_F2_IGNORED reason=mouse_capture_inactive");
                 } else {
                     let target = !mouse_look.is_aiming();
                     let mut send_hotkey_touch = |event| {
@@ -1173,17 +1072,14 @@ fn run_control_session(profile_path: PathBuf) -> Result<(), Box<dyn std::error::
                                         eprintln!("CAMERA_TOUCH_SKIPPED reason=Android ten-pointer limit is already reached");
                                     }
                                 }),
-                            TouchDragEvent::Move(position) => mapper.camera_drag_move(
-                                position,
+                            TouchDragEvent::Move(position) => mapper.camera_drag_move(position,
                                 &mut |action, index, pointers| {
                                     client.send(action, index, pointers).map_err(|error| error.to_string())
-                                },
-                            ),
+                                }),
                             TouchDragEvent::Up => mapper.camera_drag_end(
                                 &mut |action, index, pointers| {
                                     client.send(action, index, pointers).map_err(|error| error.to_string())
-                                },
-                            ),
+                                }),
                         }
                     };
                     mouse_look.set_manual_lock(target, &mut send_hotkey_touch)?;
@@ -1196,12 +1092,12 @@ fn run_control_session(profile_path: PathBuf) -> Result<(), Box<dyn std::error::
                         }
                         android_cursor.set_aiming(aim_state, timestamp_micros);
                         println!(
-                            "AIM_LOCK state={} source=F3",
+                            "AIM_LOCK state={} source=F2",
                             if aim_state { "locked" } else { "unlocked" }
                         );
                     }
                     println!(
-                        "HOTKEY_F3 action={}",
+                        "HOTKEY_F2 action={}",
                         if aim_state { "lock" } else { "unlock" }
                     );
                 }
@@ -1275,7 +1171,7 @@ fn run_control_session(profile_path: PathBuf) -> Result<(), Box<dyn std::error::
                     mouse.set_aiming(false);
                 }
                 println!(
-                    "AIM_LOCK state=unlocked reason=aim_keyboard_disconnected path={}",
+                    "AIM_LOCK state=unlocked source=F2 reason=aim_keyboard_disconnected path={}",
                     path.display()
                 );
             }
@@ -1385,7 +1281,7 @@ fn run_control_session(profile_path: PathBuf) -> Result<(), Box<dyn std::error::
                         mouse_frame.events.retain(|_| {
                             let route = mouse_routes[route_index];
                             route_index += 1;
-                            matches!(route, None | Some(MouseButtonRoute::Native))
+                            route.is_none()
                         });
                         mouse_look.handle_frame_with_touch(
                             &mouse_frame,
@@ -1402,7 +1298,7 @@ fn run_control_session(profile_path: PathBuf) -> Result<(), Box<dyn std::error::
                         if aim_state != previous_aim_state {
                             previous_aim_state = aim_state;
                             println!(
-                                "AIM_LOCK state={} source=F3",
+                                "AIM_LOCK state={} source=F2",
                                 if aim_state { "locked" } else { "unlocked" }
                             );
                             if let Some(mouse) = android_mouse.as_ref() {
@@ -1429,7 +1325,9 @@ fn run_control_session(profile_path: PathBuf) -> Result<(), Box<dyn std::error::
                         }
                         if previous_aim_state {
                             previous_aim_state = false;
-                            println!("AIM_LOCK state=unlocked reason=mouse_disconnected");
+                            // The capture path above already disabled native hover.
+                            // Do not re-enable it while the physical mouse is gone.
+                            println!("AIM_LOCK state=unlocked source=F2 reason=mouse_disconnected");
                         }
                         android_cursor.device_removed();
                     }
@@ -1648,83 +1546,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[cfg(test)]
-mod mouse_button_mapping_tests {
+mod mouse_button_routing_tests {
     use super::*;
 
     #[test]
-    fn f2_mapping_toggle_is_independent_from_f1_capture() {
-        let mut capture_active = false;
-        let mut mapping = MouseButtonMappingState::default();
-
-        // F1 only changes capture ownership.
-        capture_active = !capture_active;
-        assert!(capture_active);
-        assert!(mapping.enabled);
-
-        // F2 only changes mouse-button mapping.
-        assert!(!mapping.toggle());
-        assert!(capture_active);
-
-        // F1 can release/reacquire the mouse without changing F2's preference.
-        capture_active = !capture_active;
-        assert!(!capture_active);
-        assert!(!mapping.enabled);
-        capture_active = !capture_active;
-        assert!(capture_active);
-        assert!(!mapping.enabled);
-
-        // F2 also works while GNOME owns the mouse.
-        capture_active = !capture_active;
-        assert!(!capture_active);
-        assert!(mapping.toggle());
-        assert!(!capture_active);
+    fn mapped_mouse_button_edges_are_routed_only_to_touch_mapper() {
+        let mut routing = MouseButtonRoutingState::default();
+        assert_eq!(routing.route(272, 1), MouseButtonRoute::Mapped);
+        assert_eq!(routing.route(272, 0), MouseButtonRoute::Mapped);
+        assert!(routing.mapped_held.is_empty());
     }
 
     #[test]
-    fn enabled_mapping_routes_button_edges_only_to_touch_mapper() {
-        let mut mapping = MouseButtonMappingState::default();
-        assert_eq!(mapping.route(272, 1), MouseButtonRoute::Mapped);
-        assert_eq!(mapping.route(272, 0), MouseButtonRoute::Mapped);
-        assert!(mapping.mapped_held.is_empty());
-        assert!(mapping.native_held.is_empty());
+    fn repeated_presses_unmatched_releases_and_repeat_events_are_dropped() {
+        let mut routing = MouseButtonRoutingState::default();
+        assert_eq!(routing.route(272, 0), MouseButtonRoute::Drop);
+        assert_eq!(routing.route(272, 2), MouseButtonRoute::Drop);
+        assert_eq!(routing.route(272, 1), MouseButtonRoute::Mapped);
+        assert_eq!(routing.route(272, 2), MouseButtonRoute::Drop);
+        assert_eq!(routing.route(272, 1), MouseButtonRoute::Drop);
+        assert_eq!(routing.route(272, 0), MouseButtonRoute::Mapped);
     }
 
     #[test]
-    fn disabled_mapping_routes_native_click_and_drains_release_after_reenable() {
-        let mut mapping = MouseButtonMappingState::default();
-        assert!(!mapping.toggle());
-        assert_eq!(mapping.route(272, 1), MouseButtonRoute::Native);
-        assert!(mapping.toggle());
-        assert_eq!(mapping.route(272, 0), MouseButtonRoute::Native);
-        assert_eq!(mapping.route(272, 1), MouseButtonRoute::Mapped);
-        assert_eq!(mapping.route(272, 0), MouseButtonRoute::Mapped);
-    }
-
-    #[test]
-    fn disabling_mapping_cancels_held_touch_and_drops_its_late_release() {
-        let mut mapping = MouseButtonMappingState::default();
-        assert_eq!(mapping.route(272, 1), MouseButtonRoute::Mapped);
-
-        assert!(!mapping.toggle());
-        mapping.cancel_mapped_held();
-        // Re-enabling before the physical release must not create an orphan UP.
-        assert!(mapping.toggle());
-        assert_eq!(mapping.route(272, 0), MouseButtonRoute::Drop);
-        assert_eq!(mapping.route(272, 1), MouseButtonRoute::Mapped);
-        assert_eq!(mapping.route(272, 0), MouseButtonRoute::Mapped);
-    }
-
-    #[test]
-    fn unmatched_releases_and_mouse_repeat_edges_are_dropped() {
-        let mut mapping = MouseButtonMappingState::default();
-        assert_eq!(mapping.route(272, 0), MouseButtonRoute::Drop);
-        assert_eq!(mapping.route(272, 2), MouseButtonRoute::Drop);
-        assert_eq!(mapping.route(272, 1), MouseButtonRoute::Mapped);
-        assert_eq!(mapping.route(272, 2), MouseButtonRoute::Drop);
-        assert_eq!(mapping.route(272, 0), MouseButtonRoute::Mapped);
+    fn clearing_capture_state_drops_a_late_release() {
+        let mut routing = MouseButtonRoutingState::default();
+        assert_eq!(routing.route(272, 1), MouseButtonRoute::Mapped);
+        routing.clear_held();
+        assert_eq!(routing.route(272, 0), MouseButtonRoute::Drop);
     }
 }
-
 #[cfg(test)]
 mod display_tests {
     use super::*;

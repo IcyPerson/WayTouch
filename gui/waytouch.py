@@ -177,7 +177,7 @@ class WayTouchBackend(QObject):
     profileFilesChanged = Signal()
     dirtyChanged = Signal()
     controllerStateChanged = Signal()
-    mouseMappingSuspendedChanged = Signal()
+    cameraLockedChanged = Signal()
     serverStateChanged = Signal()
     deviceSummaryChanged = Signal()
     logChanged = Signal()
@@ -204,7 +204,7 @@ class WayTouchBackend(QObject):
         self._probe_process: QProcess | None = None
         self._status_probe_thread: _StatusProbeWorker | None = None
         self._controller_state = "Stopped"
-        self._mouse_mapping_suspended = False
+        self._camera_locked = False
         self._controller_line_buffer = ""
         self._server_state = "Checking"
         self._server_ready = False
@@ -243,9 +243,9 @@ class WayTouchBackend(QObject):
     def controllerState(self) -> str:
         return self._controller_state
 
-    @Property(bool, notify=mouseMappingSuspendedChanged)
-    def mouseMappingSuspended(self) -> bool:
-        return self._mouse_mapping_suspended
+    @Property(bool, notify=cameraLockedChanged)
+    def cameraLocked(self) -> bool:
+        return self._camera_locked
 
     @Property(bool, notify=controllerStateChanged)
     def controllerRunning(self) -> bool:
@@ -682,7 +682,7 @@ class WayTouchBackend(QObject):
                 "edge_recenter": True,
             })
             look.setdefault("acceleration", {})["enabled"] = False
-            self._set_status("F1 switches mouse ownership between the host and Android; F2 toggles mouse-button mapping; F3 controls camera aim.")
+            self._set_status("F1 captures or releases the mouse; F2 locks or unlocks camera Aim while captured. Mouse-button mappings stay enabled; F3 has no controller action.")
         elif preset == "native_relative":
             mouse["enabled"] = True
             mouse.setdefault("cursor", {})["enabled"] = True
@@ -1115,22 +1115,21 @@ class WayTouchBackend(QObject):
             self._set_status("Mouse captured by Android.")
         elif "MOUSE_CAPTURE state=inactive" in line:
             self._set_controller_state("Connected")
+            self._set_camera_locked(False)
             self._set_status("Mouse released to the host; Android link remains connected.")
 
-        if "MOUSE_BUTTON_MAPPING state=disabled" in line:
-            self._set_mouse_mapping_suspended(True)
-            self._set_status(
-                "Mouse-button mapping suspended (F2). Press F2 again to resume; F1 capture is independent."
-            )
-        elif "MOUSE_BUTTON_MAPPING state=enabled" in line:
-            self._set_mouse_mapping_suspended(False)
-            self._set_status("Mouse-button mapping resumed (F2).")
+        if "AIM_LOCK state=locked" in line:
+            self._set_camera_locked(True)
+            self._set_status("Camera Aim is locked (F2). Press F2 again to unlock.")
+        elif "AIM_LOCK state=unlocked" in line:
+            self._set_camera_locked(False)
+            self._set_status("Camera Aim is unlocked.")
 
-    def _set_mouse_mapping_suspended(self, value: bool) -> None:
+    def _set_camera_locked(self, value: bool) -> None:
         value = bool(value)
-        if self._mouse_mapping_suspended != value:
-            self._mouse_mapping_suspended = value
-            self.mouseMappingSuspendedChanged.emit()
+        if self._camera_locked != value:
+            self._camera_locked = value
+            self.cameraLockedChanged.emit()
 
     def _process_error(self, process: QProcess, label: str, error: QProcess.ProcessError) -> None:
         self._append_log(f"{label.upper()} PROCESS ERROR ({error.name}): {process.errorString()}")
@@ -1198,7 +1197,7 @@ class WayTouchBackend(QObject):
         process.setArguments(["control", str(self._profile_path)])
         self._append_log("PREFLIGHT: " + details)
         self._controller_line_buffer = ""
-        self._set_mouse_mapping_suspended(False)
+        self._set_camera_locked(False)
         process.started.connect(lambda: self._set_controller_state("Starting"))
         process.finished.connect(self._controller_finished)
         self._controller = process
@@ -1233,7 +1232,7 @@ class WayTouchBackend(QObject):
                     )
             except (OSError, json.JSONDecodeError, ValueError) as exc:
                 self._append_log(f"PROFILE RELOAD WARNING: {exc}")
-        self._set_mouse_mapping_suspended(False)
+        self._set_camera_locked(False)
         self._controller_line_buffer = ""
         self._set_controller_state("Stopped")
         self._set_status("Controller stopped; physical input devices released.")

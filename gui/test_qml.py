@@ -44,18 +44,18 @@ root = engine.rootObjects()[0]
 root.setProperty("width", 1180)
 root.setProperty("height", 800)
 
-# F2 mapping suspension must have a visible, actionable banner in the command bar.
-mapping_banner = root.findChild(QObject, "mappingSuspendedBanner")
-if mapping_banner is None:
-    raise SystemExit("F2 mapping suspension banner is missing from the command bar.")
-backend._set_mouse_mapping_suspended(True)
+# F2 Aim lock must have a visible banner in the command bar.
+aim_banner = root.findChild(QObject, "cameraLockedBanner")
+if aim_banner is None:
+    raise SystemExit("F2 camera-lock banner is missing from the command bar.")
+backend._set_camera_locked(True)
 app.processEvents()
-if not bool(mapping_banner.property("visible")):
-    raise SystemExit("F2 suspension banner did not become visible.")
-backend._set_mouse_mapping_suspended(False)
+if not bool(aim_banner.property("visible")):
+    raise SystemExit("F2 Aim-lock banner did not become visible.")
+backend._set_camera_locked(False)
 app.processEvents()
-if bool(mapping_banner.property("visible")):
-    raise SystemExit("F2 suspension banner did not hide after mapping resumed.")
+if bool(aim_banner.property("visible")):
+    raise SystemExit("F2 Aim-lock banner did not hide after unlocking.")
 
 panels = root.findChildren(QObject, "glassPanel")
 heights = [float(panel.property("height")) for panel in panels]

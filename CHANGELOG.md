@@ -12,11 +12,16 @@ All notable user-facing and reliability changes will be recorded here.
 - Removed the hard-coded Android version fallback; the dashboard now reports the installed package version or Unknown.
 
 ### Desktop session UX
-- Surface F2 mouse-button mapping suspension independently from F1 capture, preserve it across F1 release/recapture, and reset it when the controller exits.
-- Add an amber command-bar banner with explicit F2 resume guidance.
+- F2 now toggles camera Aim lock only while F1 mouse capture is active; F1 still exclusively controls host/Android mouse ownership.
+- Mouse-button-to-touch mappings remain enabled during capture; F3 is no longer intercepted as a WayTouch hotkey.
+- Add an amber Aim-locked command-bar banner with explicit F2 unlock guidance.
 - Parse controller state lines incrementally so split reads and rapid F1/F2 changes preserve event order.
 
 ### Input reliability
+- Preserve offline mouse-button press/release frames in order across reconnects; only motion and scroll snapshots are discarded while offline.
+- Retry a transition whose delivery ACK fails after reconnecting from the last acknowledged button state.
+- Bound the offline transition queue; on overflow restore the latest held-button snapshot and emit an explicit diagnostic.
+- Verify a cached R8/D8 jar against its pinned SHA-256 on every build, not only when downloading.
 - Cache Android input-device ids between bounded refreshes instead of scanning device ids for every injected pointer event.
 - Clear reused horizontal and vertical scroll axes on non-scroll mouse events.
 - Reuse the mouse ACK magic bytes rather than allocating a new array for every frame.

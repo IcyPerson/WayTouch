@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end WayTouch F1 mouse capture + F2 mouse mapping + F3 camera test.
+"""End-to-end WayTouch F1 mouse capture + F2 camera Aim lock + F3 key mapping test.
 
 Requires: python-evdev, /dev/uinput access, a running WayTouch Android server,
 ADB forwarding on 27183/27184/27186, and the GNOME WayTouch cursor extension.
@@ -162,8 +162,8 @@ def main() -> int:
         profile["devices"]["keyboard"] = [keyboard.device.path]
         profile["devices"]["mouse"] = [mouse.device.path]
         profile["devices"]["suppress"] = []
-        # Relative mode prevents the test from placing gameplay touchscreen
-        # contacts while validating independent F1/F2/F3 input behavior.
+        # Relative mode prevents the test from placing camera touchscreen
+        # contacts while validating independent F1/F2 behavior and normal F3 mapping.
         profile["mouse"]["look"]["mode"] = "relative_mouse"
         profile["mouse"]["cursor"]["enabled"] = True
         profile["mouse"]["cursor"]["hide_while_aiming"] = False
@@ -172,11 +172,11 @@ def main() -> int:
         profile["mouse"]["look"]["sensitivity_x"] = 1.5
         profile["mouse"]["look"]["sensitivity_y"] = 2.0
         profile["mouse"]["look"]["invert_y"] = True
-        # Deterministic bindings: the F2 enable/disable assertions below
-        # depend on exactly BTN_LEFT being mapped and BTN_RIGHT/BTN_MIDDLE
-        # staying native, independent of how default.json evolves.
+        # BTN_LEFT maps to touch, RMB/MMB stay native, and F3 remains a
+        # regular in-game action rather than a controller hotkey.
         profile["buttons"] = [
             {"name": "fire", "source": "mouse", "code": 272, "position": [0.94, 0.42]},
+            {"name": "skill_f3", "source": "key", "code": e.KEY_F3, "position": [0.82, 0.42]},
         ]
         json.dump(profile, profile_file, ensure_ascii=False, indent=2)
         profile_file.write("\n")
@@ -229,18 +229,18 @@ def main() -> int:
                     controller.kill()
                     controller_output, _ = controller.communicate(timeout=2)
             raise RuntimeError(
-                str(failure) + "\\n--- controller output ---\\n" + controller_output[-8000:]
+                str(failure) + "\n--- controller output ---\n" + controller_output[-8000:]
             ) from failure
         cursor_initial = wait_for_cursor_frame()
 
-        # F3 controls camera aim only; it must not change F1 capture or F2 mapping.
-        send_key(keyboard, e.KEY_F3, 1)
-        send_key(keyboard, e.KEY_F3, 0)
+        # F2 locks camera Aim without changing F1 mouse capture.
+        send_key(keyboard, e.KEY_F2, 1)
+        send_key(keyboard, e.KEY_F2, 0)
         time.sleep(0.25)
         if not mouse_is_grabbed(mouse.device.path):
-            raise RuntimeError("F3 camera aim incorrectly changed F1 mouse capture.")
+            raise RuntimeError("F2 Aim lock incorrectly changed F1 mouse capture.")
 
-        # Native relative movement is transformed by the active camera-look sensitivity.
+        # Relative motion is transformed by camera sensitivity while Aim is locked.
         mouse.write(e.EV_REL, e.REL_X, 24)
         mouse.write(e.EV_REL, e.REL_Y, -11)
         mouse.syn()
@@ -253,91 +253,50 @@ def main() -> int:
                 "Android cursor diverged from delivered MotionEvent deltas: "
                 f"expected (+36,+22), observed ({cursor_dx:+d},{cursor_dy:+d})."
             )
-        send_key(keyboard, e.KEY_F3, 1)
-        send_key(keyboard, e.KEY_F3, 0)
-        time.sleep(0.2)
-        if not mouse_is_grabbed(mouse.device.path):
-            raise RuntimeError("F3 aim unlock incorrectly changed F1 mouse capture.")
 
-        # F2 disables only mapped mouse buttons. Capture and Android cursor stay active.
+        # A second F2 press unlocks Aim; mouse capture remains active.
         send_key(keyboard, e.KEY_F2, 1)
         send_key(keyboard, e.KEY_F2, 0)
         time.sleep(0.2)
         if not mouse_is_grabbed(mouse.device.path):
-            raise RuntimeError("F2 mapping disable changed F1 mouse capture.")
-        if android_cursor_frame() is None:
-            raise RuntimeError("F2 mapping disable hid the Android cursor.")
+            raise RuntimeError("F2 Aim unlock incorrectly changed F1 mouse capture.")
 
-        # The mapped BTN_LEFT now passes through as a native Android click.
+        # F3 is a normal configured game action and must not toggle Aim or capture.
+        send_key(keyboard, e.KEY_F3, 1)
+        send_key(keyboard, e.KEY_F3, 0)
+        time.sleep(0.15)
+        if not mouse_is_grabbed(mouse.device.path):
+            raise RuntimeError("F3 key mapping unexpectedly changed F1 mouse capture.")
+
+        # BTN_LEFT remains mapped to touch at all times while capture is active.
         send_key(mouse, e.BTN_LEFT, 1)
         time.sleep(0.08)
         send_key(mouse, e.BTN_LEFT, 0)
         time.sleep(0.08)
 
-        # Unmapped secondary/tertiary buttons must remain native Android clicks.
+        # Unmapped secondary/tertiary buttons continue as native Android clicks.
         for button in (e.BTN_RIGHT, e.BTN_MIDDLE):
             send_key(mouse, button, 1)
             time.sleep(0.08)
             send_key(mouse, button, 0)
             time.sleep(0.08)
 
-        # F2 re-enables the mouse-button touch mapping without touching capture.
-        send_key(keyboard, e.KEY_F2, 1)
-        send_key(keyboard, e.KEY_F2, 0)
-        time.sleep(0.2)
-        if not mouse_is_grabbed(mouse.device.path):
-            raise RuntimeError("F2 mapping enable changed F1 mouse capture.")
-
-        # A mapped press is a touch, never a native mouse click.
-        send_key(mouse, e.BTN_LEFT, 1)
-        time.sleep(0.08)
-        send_key(mouse, e.BTN_LEFT, 0)
-        time.sleep(0.08)
-
-        # F1 only releases the mouse to the host; the enabled mapping preference remains.
+        # F1 releases the mouse and automatically clears camera Aim.
         send_key(keyboard, e.KEY_F1, 1)
         send_key(keyboard, e.KEY_F1, 0)
         wait_for_mouse_grabbed(mouse.device.path, False)
         wait_for_cursor_hidden()
 
-        # Re-capture without touching F2: mouse-button mapping must still be enabled.
-        send_key(keyboard, e.KEY_F1, 1)
-        send_key(keyboard, e.KEY_F1, 0)
-        try:
-            wait_for_mouse_grabbed(mouse.device.path, True)
-        except RuntimeError as failure:
-            if controller is not None and controller.poll() is None:
-                controller.terminate()
-                try:
-                    controller_output, _ = controller.communicate(timeout=5)
-                except subprocess.TimeoutExpired:
-                    controller.kill()
-                    controller_output, _ = controller.communicate(timeout=2)
-            raise RuntimeError(
-                str(failure) + "\\n--- controller output ---\\n" + controller_output[-8000:]
-            ) from failure
-        wait_for_cursor_frame()
-
-        send_key(mouse, e.BTN_LEFT, 1)
-        time.sleep(0.08)
-        send_key(mouse, e.BTN_LEFT, 0)
-        time.sleep(0.08)
-
-        # Release capture again, then toggle F2 while the host owns the mouse.
-        send_key(keyboard, e.KEY_F1, 1)
-        send_key(keyboard, e.KEY_F1, 0)
-        wait_for_mouse_grabbed(mouse.device.path, False)
-        wait_for_cursor_hidden()
-
+        # F2 is ignored when the mouse is not captured.
         send_key(keyboard, e.KEY_F2, 1)
         send_key(keyboard, e.KEY_F2, 0)
         time.sleep(0.2)
         if mouse_is_grabbed(mouse.device.path):
-            raise RuntimeError("F2 mapping toggle captured the physical mouse from GNOME.")
+            raise RuntimeError("F2 outside capture unexpectedly grabbed the physical mouse.")
         if android_cursor_frame() is not None:
-            raise RuntimeError("F2 mapping toggle showed the Android cursor.")
+            raise RuntimeError("F2 outside capture unexpectedly showed the Android cursor.")
 
-        # F1 recaptures but preserves the now-disabled mouse-button mapping.
+        # Re-capture without any mapping toggle. BTN_LEFT must still map to touch.
         send_key(keyboard, e.KEY_F1, 1)
         send_key(keyboard, e.KEY_F1, 0)
         try:
@@ -351,27 +310,20 @@ def main() -> int:
                     controller.kill()
                     controller_output, _ = controller.communicate(timeout=2)
             raise RuntimeError(
-                str(failure) + "\\n--- controller output ---\\n" + controller_output[-8000:]
+                str(failure) + "\n--- controller output ---\n" + controller_output[-8000:]
             ) from failure
         wait_for_cursor_frame()
         send_key(mouse, e.BTN_LEFT, 1)
         time.sleep(0.08)
         send_key(mouse, e.BTN_LEFT, 0)
         time.sleep(0.08)
-
-        # F2 can re-enable mapping while captured and leaves capture untouched.
-        send_key(keyboard, e.KEY_F2, 1)
-        send_key(keyboard, e.KEY_F2, 0)
-        time.sleep(0.2)
-        if not mouse_is_grabbed(mouse.device.path):
-            raise RuntimeError("F2 re-enable changed F1 capture.")
 
         send_key(keyboard, e.KEY_F1, 1)
         send_key(keyboard, e.KEY_F1, 0)
         wait_for_mouse_grabbed(mouse.device.path, False)
         wait_for_cursor_hidden()
         if controller.poll() is not None:
-            raise RuntimeError("Controller exited during independent F1/F2 state testing.")
+            raise RuntimeError("Controller exited during F1/F2/F3 state testing.")
 
     finally:
         if controller is not None and controller.poll() is None:
@@ -404,7 +356,7 @@ def main() -> int:
     tags = (
         "MOUSE_CONFIG", "ANDROID_MOUSE_CONNECTED", "MOUSE_INPUT_ACTIVE",
         "MOUSE_MOTION_DETECTED", "MOUSE_CAPTURE", "MOUSE_EVDEV_CAPTURE",
-        "AIM_LOCK", "HOTKEY_F3", "MOUSE_BUTTON_MAPPING",
+        "AIM_LOCK", "HOTKEY_F2",
         "MAP_DOWN",
         "ERROR", "error",
     )
@@ -418,13 +370,13 @@ def main() -> int:
         "MOUSE_INPUT_ACTIVE",
         "MOUSE_MOTION_DETECTED",
         "ANDROID_MOUSE_CONNECTED",
-        "AIM_LOCK state=locked source=F3",
-        "AIM_LOCK state=unlocked source=F3",
-        "HOTKEY_F3 action=lock",
-        "HOTKEY_F3 action=unlock",
-        "MOUSE_BUTTON_MAPPING state=disabled source=F2",
-        "MOUSE_BUTTON_MAPPING state=enabled source=F2",
+        "AIM_LOCK state=locked source=F2",
+        "AIM_LOCK state=unlocked source=F2",
+        "HOTKEY_F2 action=lock",
+        "HOTKEY_F2 action=unlock",
+        "HOTKEY_F2_IGNORED reason=mouse_capture_inactive",
         "MAP_DOWN source=Mouse control=fire",
+        "MAP_DOWN source=Key control=skill_f3",
     )
     missing = [tag for tag in required if tag not in controller_output]
     if missing:
@@ -444,10 +396,10 @@ def main() -> int:
         "WTCH_MOUSE_BUTTON_ACCEPTED action=11 actionButton=1")
     primary_releases = android_lines.count(
         "WTCH_MOUSE_BUTTON_ACCEPTED action=12 actionButton=1")
-    if primary_presses != 2 or primary_releases != 2:
+    if primary_presses or primary_releases:
         raise SystemExit(
-            "BTN_LEFT must reach Android as native primary clicks only while "
-            f"F2 mapping is disabled: presses={primary_presses}, releases={primary_releases}."
+            "Mapped BTN_LEFT must remain a touch action and never become a native click: "
+            f"presses={primary_presses}, releases={primary_releases}."
         )
     if "InputManager rejected mouse" in android_lines or "WTCH mouse client error" in android_lines:
         raise SystemExit("Android reported a native mouse injection failure:\n" + android_lines)
@@ -460,9 +412,9 @@ def main() -> int:
     print("Starting the key mapper did not grab the physical mouse or show the Android overlay.")
     print("F1 toggled EVIOCGRAB and the Android custom cursor without a desktop extension.")
     print("F1 only transferred mouse ownership between the host and Android.")
-    print("F2 only toggled mapped mouse buttons, both while captured and uncaptured.")
-    print("F3 camera aim did not change F1 capture or F2 mapping.")
-    print("The mapped BTN_LEFT fired a touch while active and a native click while suspended.")
+    print("F2 toggled camera Aim lock only while F1 capture was active.")
+    print("F3 triggered its configured game binding and did not toggle camera Aim.")
+    print("BTN_LEFT stayed mapped to touch; RMB/MMB stayed native Android clicks.")
     print("RMB/MMB down/up accepted by Android and did not change pointer capture.")
     print("Android overlay followed the transformed MotionEvent delta.")
     print("All exclusive grabs released after controller shutdown.")
