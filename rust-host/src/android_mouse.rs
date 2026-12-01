@@ -697,7 +697,7 @@ impl AndroidMouse {
     }
 
     pub(crate) fn set_aiming(&self, aiming: bool) {
-        // F3 camera aim temporarily leaves native mouse-hover mode, but does not
+        // F2 camera aim temporarily leaves native mouse-hover mode, but does not
         // alter GNOME capture. F1 remains the only global pointer-capture switch.
         self.set_cursor_active(!aiming);
     }
