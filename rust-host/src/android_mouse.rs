@@ -255,6 +255,10 @@ fn is_motion_snapshot(frame: MouseFrame) -> bool {
     frame.action == 7 || frame.action == 9
 }
 
+fn is_position_query(frame: MouseFrame) -> bool {
+    frame.action == 13
+}
+
 fn cancel_frame() -> MouseFrame {
     MouseFrame {
         action: 3,
@@ -467,10 +471,12 @@ impl AndroidMouse {
                         }
 
                         let delivery = if batch.is_empty() {
-                            if is_motion_snapshot(frame) {
-                                single_motion_frames = single_motion_frames.saturating_add(1);
-                            } else {
-                                transition_frames = transition_frames.saturating_add(1);
+                            if !is_position_query(frame) {
+                                if is_motion_snapshot(frame) {
+                                    single_motion_frames = single_motion_frames.saturating_add(1);
+                                } else {
+                                    transition_frames = transition_frames.saturating_add(1);
+                                }
                             }
                             connection.send_one(&mut next_sequence, frame)
                         } else {
@@ -681,6 +687,13 @@ mod tests {
         assert_eq!(sequence, 44);
         server.join().unwrap();
         assert_eq!(next_sequence(0xffff_ffff), 1);
+    }
+
+    #[test]
+    fn position_query_is_not_counted_as_an_input_transition() {
+        let query = position_query_frame(0b1_0101);
+        assert!(is_position_query(query));
+        assert!(!is_motion_snapshot(query));
     }
 
     #[test]
