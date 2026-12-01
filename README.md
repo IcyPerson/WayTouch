@@ -97,11 +97,7 @@ APPIMAGE_EXTRACT_AND_RUN=1 "$HOME/Applications/WayTouch-x86_64.AppImage"
 
 The AppImage is read-only. Editable profiles are stored under `$XDG_CONFIG_HOME/waytouch/profiles` (normally `~/.config/waytouch/profiles`); Android layout state and the IPC token are stored under `$XDG_STATE_HOME/waytouch` (normally `~/.local/state/waytouch`). Updating or replacing the AppImage does not remove these files.
 
-After starting Waydroid and connecting ADB, start the Android service from the application UI or run:
-
-```bash
-"$HOME/Applications/WayTouch-x86_64.AppImage"
-```
+After starting Waydroid and connecting ADB, open the AppImage and use the **Start / restart Android** control in the dashboard.
 
 The release APK is debug-signed until a persistent Android release keystore is configured in the repository's Actions secrets. Debug-signed APKs are suitable for fresh installs and testing; stable APK upgrades require the same release signing key for every version.
 
@@ -161,6 +157,7 @@ Common Makefile targets:
 | `make fmt-check` | Check Rust formatting |
 | `make lint` | Run Clippy with warnings treated as errors |
 | `make android-editor` | Build the debug APK for the Android editor |
+| `make appimage` | Build the self-contained Linux x86_64 AppImage after `make build` |
 | `make clean` | Remove generated build outputs |
 
 The main build outputs are:
