@@ -48,7 +48,7 @@ android-editor:
 	./scripts/build-android-editor.sh
 
 appimage:
-	./scripts/build-appimage.sh
+	bash ./scripts/build-appimage.sh
 
 release:
 	./scripts/release.sh
