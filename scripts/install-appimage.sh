@@ -121,7 +121,10 @@ case "$COMMAND" in
       if [[ -f "$path" ]] && grep -q '^# WAYTOUCH_MANAGED_WRAPPER$' "$path" && grep -Fq "$APP_DIR/$INSTALLER_NAME" "$path"; then rm -f -- "$path"; fi
     done
     desktop="$APPLICATIONS_DIR/waytouch.desktop"
-    if [[ -f "$desktop" ]] && grep -q '^X-WayTouch-Managed=true    rm -f -- "$APP_DIR/$APPIMAGE_NAME" "$APP_DIR/$ICON_NAME" "$APP_DIR/$INSTALLER_NAME" "$APP_DIR/.installed-version"
+    if [[ -f "$desktop" ]] && grep -q '^X-WayTouch-Managed=true$' "$desktop" && grep -Fq "Icon=$APP_DIR/$ICON_NAME" "$desktop"; then
+      rm -f -- "$desktop"
+      if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database "$APPLICATIONS_DIR" >/dev/null 2>&1 || true; fi
+    fi
     rmdir -- "$APP_DIR" 2>/dev/null || true
     if (( PURGE_DATA )); then rm -rf -- "$CONFIG_DIR" "$STATE_DIR"; note 'Profiles and application state were removed.'
     else note 'Profiles and application state were preserved.'; fi
