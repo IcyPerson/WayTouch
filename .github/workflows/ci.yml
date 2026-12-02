@@ -110,6 +110,72 @@ jobs:
       - name: Build and smoke-test Linux AppImage
         run: make appimage
 
+      - name: Test per-user installer, updater, integrity checks and uninstall
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          install -m 0644 assets/waytouch.svg dist/waytouch.svg
+          install -m 0644 scripts/install-appimage.sh dist/waytouch-installer.sh
+          (
+            cd dist
+            sha256sum WayTouch-x86_64.AppImage waytouch.svg waytouch-installer.sh > SHA256SUMS
+          )
+
+          test_home="$RUNNER_TEMP/waytouch installer test"
+          rm -rf -- "$test_home"
+          mkdir -p -- "$test_home"
+          export HOME="$test_home"
+          export XDG_DATA_HOME="$HOME/.local/share"
+          export XDG_CONFIG_HOME="$HOME/.config"
+          export XDG_STATE_HOME="$HOME/.local/state"
+
+          installer="$GITHUB_WORKSPACE/scripts/install-appimage.sh"
+          appimage="$GITHUB_WORKSPACE/dist/WayTouch-x86_64.AppImage"
+          checksums="$GITHUB_WORKSPACE/dist/SHA256SUMS"
+          icon="$GITHUB_WORKSPACE/dist/waytouch.svg"
+          installer_asset="$GITHUB_WORKSPACE/dist/waytouch-installer.sh"
+
+          bash "$installer" install --appimage "$appimage" --checksums "$checksums" --icon "$icon" --installer "$installer_asset"
+          test -x "$HOME/.local/bin/waytouch"
+          test -x "$HOME/.local/bin/waytouch-update"
+          test -x "$HOME/.local/bin/waytouch-uninstall"
+          grep -Fq "Icon=$XDG_DATA_HOME/waytouch/waytouch.svg" "$XDG_DATA_HOME/applications/waytouch.desktop"
+          grep -Fq 'X-WayTouch-Managed=true' "$XDG_DATA_HOME/applications/waytouch.desktop"
+
+          mkdir -p "$XDG_CONFIG_HOME/waytouch/profiles" "$XDG_STATE_HOME/waytouch"
+          printf '{"profile":"preserve-me"}\n' > "$XDG_CONFIG_HOME/waytouch/profiles/default.json"
+          printf 'state-preserve-me\n' > "$XDG_STATE_HOME/waytouch/test-state"
+
+          before="$(sha256sum "$XDG_DATA_HOME/waytouch/WayTouch-x86_64.AppImage" | cut -d ' ' -f 1)"
+          cp "$appimage" "$RUNNER_TEMP/tampered-WayTouch.AppImage"
+          printf 'tamper' >> "$RUNNER_TEMP/tampered-WayTouch.AppImage"
+          if bash "$XDG_DATA_HOME/waytouch/waytouch-installer.sh" update \
+              --appimage "$RUNNER_TEMP/tampered-WayTouch.AppImage" \
+              --checksums "$checksums" --icon "$icon" --installer "$installer_asset"; then
+            echo "Installer accepted an AppImage with an invalid checksum." >&2
+            exit 1
+          fi
+          after="$(sha256sum "$XDG_DATA_HOME/waytouch/WayTouch-x86_64.AppImage" | cut -d ' ' -f 1)"
+          test "$before" = "$after"
+
+          "$HOME/.local/bin/waytouch-update" \
+            --appimage "$appimage" --checksums "$checksums" --icon "$icon" --installer "$installer_asset"
+          bash "$XDG_DATA_HOME/waytouch/waytouch-installer.sh" status
+          test -f "$XDG_CONFIG_HOME/waytouch/profiles/default.json"
+          test -f "$XDG_STATE_HOME/waytouch/test-state"
+          grep -Fq 'preserve-me' "$XDG_CONFIG_HOME/waytouch/profiles/default.json"
+          grep -Fq 'state-preserve-me' "$XDG_STATE_HOME/waytouch/test-state"
+
+          bash "$XDG_DATA_HOME/waytouch/waytouch-installer.sh" uninstall
+          test ! -e "$HOME/.local/bin/waytouch"
+          test ! -e "$HOME/.local/bin/waytouch-update"
+          test ! -e "$HOME/.local/bin/waytouch-uninstall"
+          test ! -e "$XDG_DATA_HOME/applications/waytouch.desktop"
+          test ! -e "$XDG_DATA_HOME/waytouch/WayTouch-x86_64.AppImage"
+          test -f "$XDG_CONFIG_HOME/waytouch/profiles/default.json"
+          test -f "$XDG_STATE_HOME/waytouch/test-state"
+          echo "WayTouch installer integration tests passed."
+
       - name: Upload build outputs
         uses: actions/upload-artifact@v7
         with:
@@ -119,6 +185,9 @@ jobs:
           path: |
             rust-host/target/release/waytouch-host
             dist/WayTouch-x86_64.AppImage
+            dist/waytouch-installer.sh
+            dist/waytouch.svg
+            dist/SHA256SUMS
             android-server/build/waytouch-server.jar
             android-server/build/dex/classes.dex
             android-editor/build/waytouch-editor.apk
