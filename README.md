@@ -171,6 +171,10 @@ Common Makefile targets:
 | `make lint` | Run Clippy with warnings treated as errors |
 | `make android-editor` | Build the debug APK for the Android editor |
 | `make appimage` | Build the self-contained Linux x86_64 AppImage after `make build` |
+| `make install-appimage` | Install the latest checksum-verified AppImage for this user |
+| `make update-appimage` | Update the installed AppImage without removing user data |
+| `make uninstall-appimage` | Remove WayTouch and its desktop integration, keeping user data |
+| `make release` | Run checks, bump the version, create a tag, publish and verify the GitHub Release |
 | `make clean` | Remove generated build outputs |
 
 The main build outputs are:
