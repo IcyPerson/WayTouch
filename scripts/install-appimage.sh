@@ -76,6 +76,11 @@ while (($#)); do
   esac
 done
 
+# Normalize custom paths so generated launchers and wrappers work from any
+# current working directory, including prefixes that contain spaces.
+[[ "$APP_DIR" == /* ]] || APP_DIR="$PWD/$APP_DIR"
+[[ "$BIN_DIR" == /* ]] || BIN_DIR="$PWD/$BIN_DIR"
+
 shell_quote() { local q=$1; q=${q//\'/\'\\\'\'}; printf "'%s'" "$q"; }
 desktop_quote() { local q=$1; q=${q//\\/\\\\}; q=${q//\"/\\\"}; printf '"%s"' "$q"; }
 
@@ -259,7 +264,7 @@ GenericName=Waydroid Input Controller
 Comment=Configure keyboard, touch and mouse controls for Waydroid
 Exec=$(desktop_quote "$launcher") %U
 TryExec=$launcher
-Icon=$APP_DIR/$ICON_NAME5
+Icon=$APP_DIR/$ICON_NAME
 Terminal=false
 StartupNotify=true
 Categories=Utility;Game;
