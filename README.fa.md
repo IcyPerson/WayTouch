@@ -171,6 +171,10 @@ make build
 | `make lint` | اجرای Clippy با خطا محسوب‌شدن هشدارها |
 | `make android-editor` | ساخت APK ویرایشگر اندروید با امضای Debug |
 | `make appimage` | ساخت AppImage مستقل Linux x86_64 پس از `make build` |
+| `make install-appimage` | نصب آخرین AppImage و بررسی checksum برای کاربر فعلی |
+| `make update-appimage` | به‌روزرسانی برنامه بدون حذف داده‌های کاربر |
+| `make uninstall-appimage` | حذف برنامه و میان‌برها با حفظ پروفایل‌ها و وضعیت |
+| `make release` | اجرای آزمون‌ها، افزایش نسخه، ساخت tag، انتشار و اعتبارسنجی GitHub Release |
 | `make clean` | حذف خروجی‌های تولیدشدهٔ بیلد |
 
 خروجی‌های اصلی در این مسیرها قرار می‌گیرند:
