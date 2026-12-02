@@ -154,6 +154,8 @@ jobs:
           install -m 0755 rust-host/target/release/waytouch-host dist/waytouch-host-linux-x86_64
           install -m 0644 android-server/build/dex/classes.dex dist/waytouch-server.dex
           install -m 0644 android-editor/build/waytouch-editor.apk "dist/$ANDROID_ASSET_NAME"
+          install -m 0644 assets/waytouch.svg dist/waytouch.svg
+          install -m 0644 scripts/install-appimage.sh dist/waytouch-installer.sh
 
           (
             cd dist
@@ -161,7 +163,9 @@ jobs:
               WayTouch-x86_64.AppImage \
               waytouch-host-linux-x86_64 \
               waytouch-server.dex \
-              "$ANDROID_ASSET_NAME" > SHA256SUMS
+              "$ANDROID_ASSET_NAME" \
+              waytouch.svg \
+              waytouch-installer.sh > SHA256SUMS
           )
 
           {
@@ -171,6 +175,8 @@ jobs:
               '- Native host: `waytouch-host-linux-x86_64`' \
               '- Android service DEX: `waytouch-server.dex`' \
               "- Android editor: \`$ANDROID_ASSET_NAME\`" \
+              '- Per-user installer/updater: `waytouch-installer.sh` (install, update, status, check, uninstall)' \
+              '- Desktop icon: `waytouch.svg`' \
               '- SHA-256 checksums: `SHA256SUMS`'
             printf '\n'
             if [[ "$ANDROID_SIGNING_MODE" == "release" ]]; then
@@ -203,6 +209,8 @@ jobs:
             dist/waytouch-host-linux-x86_64
             dist/waytouch-server.dex
             "dist/$ANDROID_ASSET_NAME"
+            dist/waytouch.svg
+            dist/waytouch-installer.sh
             dist/SHA256SUMS
             dist/RELEASE-NOTES.md
           )
