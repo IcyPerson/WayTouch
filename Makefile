@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
-.PHONY: help setup doctor build test rust-test fmt fmt-check lint clean android-editor appimage release
+.PHONY: help setup doctor build test rust-test fmt fmt-check lint clean android-editor appimage install-appimage update-appimage uninstall-appimage release
 
 help:
 	@printf '%s\n' \
@@ -16,6 +16,9 @@ help:
 	  '  make lint          Run Clippy with warnings denied' \
 	  '  make android-editor Build and sign the local debug editor APK' \
 	  '  make appimage      Build a self-contained Linux x86_64 AppImage' \
+	  '  make install-appimage   Install the latest verified AppImage for this user' \
+	  '  make update-appimage    Update the installed AppImage and keep user data' \
+	  '  make uninstall-appimage Remove the app and launcher (keep user data)' \
 	  '  make release       Bump version, tag, push and wait for GitHub Release' \
 	  '  make clean         Remove generated build outputs'
 
@@ -49,6 +52,15 @@ android-editor:
 
 appimage:
 	bash ./scripts/build-appimage.sh
+
+install-appimage:
+	bash ./scripts/install-appimage.sh install
+
+update-appimage:
+	bash ./scripts/install-appimage.sh update
+
+uninstall-appimage:
+	bash ./scripts/install-appimage.sh uninstall
 
 release:
 	./scripts/release.sh

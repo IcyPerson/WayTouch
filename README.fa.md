@@ -77,29 +77,42 @@ WayTouch امکان کنترل برنامه‌ها و بازی‌های اندر
 
 ## نصب نسخهٔ منتشرشده
 
-خروجی اصلی Linux یک **AppImage مستقل برای x86_64** است. رابط دسکتاپ Qt، فایل اجرایی Rust، سرویس Android با فرمت DEX و APK ویرایشگر در آن قرار دارند. برای اتصال به اندروید، Waydroid و ADB باید نصب باشند؛ اسکریپت راه‌اندازی سرویس Android به دستورهای `python3` و `openssl` سیستم هم نیاز دارد.
+WayTouch یک نصب‌کنندهٔ خودکار برای AppImage لینوکس x86_64 دارد. نصب‌کننده، فایل اجرایی و آیکون را از GitHub Release رسمی دریافت می‌کند و پیش از نصب، checksum هر فایل را با `SHA256SUMS` تطبیق می‌دهد. نصب به دسترسی root نیاز ندارد، ورودی منوی برنامه‌ها و فرمان `waytouch` را می‌سازد و در سیستم‌های فاقد FUSE به‌صورت خودکار از حالت extract-and-run استفاده می‌کند.
 
-آخرین نسخه را دانلود و اجرا کنید:
-
-```bash
-mkdir -p "$HOME/Applications"
-curl -fL https://github.com/IcyPerson/WayTouch/releases/latest/download/WayTouch-x86_64.AppImage \
-  -o "$HOME/Applications/WayTouch-x86_64.AppImage"
-chmod +x "$HOME/Applications/WayTouch-x86_64.AppImage"
-"$HOME/Applications/WayTouch-x86_64.AppImage"
-```
-
-اگر FUSE روی سیستم فعال نیست، از حالت استخراج و اجرا استفاده کنید:
+فرمان زیر ابتدا خود اسکریپت نصب را با checksum رسمی بررسی می‌کند و سپس آن را اجرا می‌کند:
 
 ```bash
-APPIMAGE_EXTRACT_AND_RUN=1 "$HOME/Applications/WayTouch-x86_64.AppImage"
+set -eu
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+base="https://github.com/IcyPerson/WayTouch/releases/latest/download"
+curl --fail --location --silent --show-error "$base/waytouch-installer.sh" -o "$tmp/waytouch-installer.sh"
+curl --fail --location --silent --show-error "$base/SHA256SUMS" -o "$tmp/SHA256SUMS"
+test "$(grep -Ec '^[[:xdigit:]]{64}  waytouch-installer\.sh$' "$tmp/SHA256SUMS")" -eq 1
+(cd "$tmp" && grep -E '^[[:xdigit:]]{64}  waytouch-installer\.sh$' SHA256SUMS | sha256sum --check --status)
+bash "$tmp/waytouch-installer.sh" install
 ```
 
-خود AppImage فقط‌خواندنی است. پروفایل‌های قابل‌ویرایش در مسیر `$XDG_CONFIG_HOME/waytouch/profiles` (معمولاً `~/.config/waytouch/profiles`) ذخیره می‌شوند. وضعیت layout اندروید و توکن IPC در `$XDG_STATE_HOME/waytouch` (معمولاً `~/.local/state/waytouch`) قرار می‌گیرند؛ جایگزین‌کردن فایل AppImage این اطلاعات را حذف نمی‌کند.
+پس از نصب، WayTouch را از منوی برنامه‌ها اجرا کنید یا فرمان `waytouch` را بزنید. دستورهای مدیریتی:
 
-پس از روشن‌کردن Waydroid و اتصال ADB، سرویس Android را از رابط برنامه اجرا کنید.
+```bash
+waytouch-update
+waytouch-uninstall
+~/.local/share/waytouch/waytouch-installer.sh status
+~/.local/share/waytouch/waytouch-installer.sh check
+```
 
-تا زمانی که کلید پایدار امضای Android در Secrets مخزن تنظیم نشده باشد، APK انتشار با کلید Debug امضا می‌شود؛ این نسخه برای نصب تازه و آزمایش مناسب است. برای ارتقای بدون حذف برنامه، همهٔ نسخه‌ها باید با همان کلید Release امضا شوند.
+به‌روزرسانی ابتدا فایل جدید را اعتبارسنجی می‌کند و فقط در صورت صحت checksum نسخهٔ نصب‌شده را جایگزین می‌کند. پروفایل‌ها در `~/.config/waytouch/profiles` و وضعیت برنامه در `~/.local/state/waytouch` باقی می‌مانند. حذف برنامه نیز به‌طور پیش‌فرض این داده‌ها را نگه می‌دارد؛ برای حذف کامل آن‌ها باید صریحاً گزینهٔ `--purge-data` را به فرمان uninstall بدهید.
+
+در صورت نیاز، ابزارهای میزبان Android یعنی ADB، Python و OpenSSL را با package manager شناسایی‌شده نصب کنید:
+
+```bash
+~/.local/share/waytouch/waytouch-installer.sh install --with-deps
+```
+
+خود Waydroid به‌صورت خودکار نصب نمی‌شود؛ نصب و راه‌اندازی آن به توزیع و کرنل وابسته است. Waydroid را جداگانه نصب و مقداردهی اولیه کنید، سپس با `waydroid adb connect` اتصال ADB را برقرار کنید.
+
+تا زمانی که کلید پایدار امضای Android در Secrets مخزن تنظیم نشده باشد، APK انتشار با کلید Debug امضا می‌شود. این نسخه برای نصب تازه و آزمایش مناسب است؛ برای ارتقای نسخه‌های APK بدون حذف برنامه، همهٔ نسخه‌ها باید با یک کلید Release ثابت امضا شوند.
 
 ## آماده‌سازی محیط توسعه
 
@@ -158,6 +171,10 @@ make build
 | `make lint` | اجرای Clippy با خطا محسوب‌شدن هشدارها |
 | `make android-editor` | ساخت APK ویرایشگر اندروید با امضای Debug |
 | `make appimage` | ساخت AppImage مستقل Linux x86_64 پس از `make build` |
+| `make install-appimage` | نصب آخرین AppImage و بررسی checksum برای کاربر فعلی |
+| `make update-appimage` | به‌روزرسانی برنامه بدون حذف داده‌های کاربر |
+| `make uninstall-appimage` | حذف برنامه و میان‌برها با حفظ پروفایل‌ها و وضعیت |
+| `make release` | اجرای آزمون‌ها، افزایش نسخه، ساخت tag، انتشار و اعتبارسنجی GitHub Release |
 | `make clean` | حذف خروجی‌های تولیدشدهٔ بیلد |
 
 خروجی‌های اصلی در این مسیرها قرار می‌گیرند:

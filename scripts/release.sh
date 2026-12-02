@@ -288,9 +288,17 @@ if ! gh run watch "$RUN_ID" --repo "$REPOSITORY" --compact --exit-status; then
   exit 1
 fi
 
-if gh release view "$TAG" --repo "$REPOSITORY" --json url,name,isDraft,isPrerelease,assets --jq '{name,url,isDraft,isPrerelease,assets:[.assets[].name]}'; then
-  printf '\nRelease published successfully: %s\n' "$RELEASE_URL"
-else
-  printf 'Workflow succeeded, but release metadata could not be read. Check: %s\n' "$RELEASE_URL"
+ASSETS="$(gh release view "$TAG" --repo "$REPOSITORY" --json assets --jq '.assets[].name')" || {
+  printf 'Workflow succeeded, but release metadata could not be read. Check: %s\n' "$RELEASE_URL" >&2
   exit 1
-fi
+}
+for REQUIRED_ASSET in WayTouch-x86_64.AppImage waytouch-installer.sh waytouch.svg SHA256SUMS; do
+  if ! grep -Fxq -- "$REQUIRED_ASSET" <<<"$ASSETS"; then
+    printf 'Release is missing required asset: %s\nCheck: %s\n' "$REQUIRED_ASSET" "$RELEASE_URL" >&2
+    exit 1
+  fi
+done
+
+gh release view "$TAG" --repo "$REPOSITORY" --json url,name,isDraft,isPrerelease,assets \
+  --jq '{name,url,isDraft,isPrerelease,assets:[.assets[].name]}'
+printf '\nRelease published and installer assets verified: %s\n' "$RELEASE_URL"
