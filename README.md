@@ -77,29 +77,42 @@ Waydroid and ADB are required to install and run WayTouch. They are not needed f
 
 ## Install a published release
 
-The primary Linux download is a **self-contained x86_64 AppImage**. It bundles the Qt desktop interface, Rust host executable, Android service DEX and Android editor APK. Waydroid and ADB remain system requirements; the Android bootstrap script also uses the host's `python3` and `openssl` commands.
+WayTouch provides a verified per-user installer for the Linux x86_64 AppImage. It downloads the installer, AppImage and icon from the official GitHub Release, verifies each asset against `SHA256SUMS`, then installs without root privileges. The installer creates a desktop-menu entry and a `waytouch` command. It automatically uses AppImage extract-and-run mode on systems without FUSE.
 
-Download and run the latest version:
-
-```bash
-mkdir -p "$HOME/Applications"
-curl -fL https://github.com/IcyPerson/WayTouch/releases/latest/download/WayTouch-x86_64.AppImage \
-  -o "$HOME/Applications/WayTouch-x86_64.AppImage"
-chmod +x "$HOME/Applications/WayTouch-x86_64.AppImage"
-"$HOME/Applications/WayTouch-x86_64.AppImage"
-```
-
-On systems without FUSE support, run it in extract-and-run mode:
+Use this bootstrap command. It verifies the installer itself against the release checksum before executing it:
 
 ```bash
-APPIMAGE_EXTRACT_AND_RUN=1 "$HOME/Applications/WayTouch-x86_64.AppImage"
+set -eu
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+base="https://github.com/IcyPerson/WayTouch/releases/latest/download"
+curl --fail --location --silent --show-error "$base/waytouch-installer.sh" -o "$tmp/waytouch-installer.sh"
+curl --fail --location --silent --show-error "$base/SHA256SUMS" -o "$tmp/SHA256SUMS"
+test "$(grep -Ec '^[[:xdigit:]]{64}  waytouch-installer\.sh$' "$tmp/SHA256SUMS")" -eq 1
+(cd "$tmp" && grep -E '^[[:xdigit:]]{64}  waytouch-installer\.sh$' SHA256SUMS | sha256sum --check --status)
+bash "$tmp/waytouch-installer.sh" install
 ```
 
-The AppImage is read-only. Editable profiles are stored under `$XDG_CONFIG_HOME/waytouch/profiles` (normally `~/.config/waytouch/profiles`); Android layout state and the IPC token are stored under `$XDG_STATE_HOME/waytouch` (normally `~/.local/state/waytouch`). Updating or replacing the AppImage does not remove these files.
+After installation, launch **WayTouch** from the desktop application menu or run `waytouch`. Useful commands:
 
-After starting Waydroid and connecting ADB, open the AppImage and use the **Start / restart Android** control in the dashboard.
+```bash
+waytouch-update
+waytouch-uninstall
+~/.local/share/waytouch/waytouch-installer.sh status
+~/.local/share/waytouch/waytouch-installer.sh check
+```
 
-The release APK is debug-signed until a persistent Android release keystore is configured in the repository's Actions secrets. Debug-signed APKs are suitable for fresh installs and testing; stable APK upgrades require the same release signing key for every version.
+The updater validates the new files before replacing the installed AppImage. It preserves profiles under `~/.config/waytouch/profiles` and application state under `~/.local/state/waytouch`. Uninstall also keeps these user files by default; pass `--purge-data` to explicitly remove them.
+
+Optional: install the Android host helpers (ADB, Python and OpenSSL) through your detected package manager:
+
+```bash
+~/.local/share/waytouch/waytouch-installer.sh install --with-deps
+```
+
+Waydroid itself is not installed automatically because its setup is distribution- and kernel-specific. Install and initialize Waydroid separately, then connect it with `waydroid adb connect`.
+
+The Android editor APK is debug-signed until a persistent release keystore is configured in the repository's Actions secrets. Debug-signed APKs are suitable for fresh installs and testing; stable APK upgrades require the same release signing key for every version.
 
 ## Set up the build environment
 
