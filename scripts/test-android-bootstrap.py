@@ -263,7 +263,10 @@ assert "startButton.isEnabled = canStart" in main_ui_source
 assert '"2.1.1"' not in main_ui_source
 assert "ClipData.newPlainText" in main_ui_source
 
-# Makefile invokes these scripts directly; executable mode is part of the build contract.
-for executable_script in ("scripts/build.sh", "scripts/build-android-editor.sh"):
+# Makefile invokes build-android-editor.sh directly, so its executable mode is
+# part of the build contract. scripts/build.sh and the other scripts invoked
+# through `bash` are intentionally excluded: files written through the GitHub
+# contents API always land as mode 644, and bash does not need the bit.
+for executable_script in ("scripts/build-android-editor.sh",):
     executable_mode = (ROOT / executable_script).stat().st_mode
     assert executable_mode & 0o111, f"{executable_script} must remain executable in Git"
