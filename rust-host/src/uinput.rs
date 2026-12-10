@@ -97,6 +97,27 @@ fn ioctl_setup(fd: RawFd, request: u64, setup: &UinputSetup) -> io::Result<()> {
     }
 }
 
+/// Turn a bare `Permission denied` or `No such file` from `/dev/uinput` into
+/// an actionable message. This is the first thing every new user hits on
+/// distributions that do not hand out uinput access by default.
+fn explain_uinput_open_error(error: io::Error) -> io::Error {
+    match error.kind() {
+        io::ErrorKind::PermissionDenied => io::Error::new(
+            error.kind(),
+            "permission denied opening /dev/uinput: add your user to the 'input' group \
+             and install the WayTouch udev rule, then log out and back in. \
+             One-command setup: scripts/setup-input-permissions.sh  \
+             Diagnostics: scripts/doctor.sh --runtime",
+        ),
+        io::ErrorKind::NotFound => io::Error::new(
+            error.kind(),
+            "/dev/uinput does not exist: load the kernel module first (modprobe uinput) \
+             and make sure it is loaded at boot",
+        ),
+        _ => error,
+    }
+}
+
 fn accumulate_relative(delta: f32, remainder: f32) -> (i32, f32) {
     let total = delta + remainder;
     let whole = total.trunc().clamp(i32::MIN as f32, i32::MAX as f32) as i32;
@@ -118,11 +139,22 @@ fn wait_for_udev_node() -> io::Result<PathBuf> {
                     let node = PathBuf::from("/dev/input").join(name.as_ref());
                     if let Ok(metadata) = fs::metadata(&node) {
                         let mode = metadata.permissions().mode();
-                        // CachyOS's standard input udev rule assigns root:input 0660.
-                        // Wait until the rule has run so libinput can open the node.
-                        if mode & 0o660 == 0o660 {
-                            return Ok(node);
+                        // Most distributions expose the event node as
+                        // root:input 0660, which lets the desktop session's
+                        // compositor open it. Continue as soon as the node
+                        // exists; if the local udev policy leaves it without
+                        // group access, warn instead of failing so WayTouch
+                        // still runs everywhere and the user gets a hint.
+                        if mode & 0o660 != 0o660 {
+                            eprintln!(
+                                "UINPUT_NODE_PERMISSIONS node={} mode={:o}; the display server \
+                                 may not be able to open the virtual mouse. See the 'Input \
+                                 permissions' section of the README (input group + udev rule).",
+                                node.display(),
+                                mode & 0o777
+                            );
                         }
+                        return Ok(node);
                     }
                 }
             }
@@ -130,8 +162,8 @@ fn wait_for_udev_node() -> io::Result<PathBuf> {
         std::thread::sleep(Duration::from_millis(10));
     }
     Err(io::Error::new(
-        io::ErrorKind::PermissionDenied,
-        "udev did not expose WayTouch Virtual Mouse as an input-group 0660 event node",
+        io::ErrorKind::NotFound,
+        "WayTouch Virtual Mouse event node did not appear under /dev/input within 2 seconds",
     ))
 }
 
@@ -146,7 +178,10 @@ pub(crate) struct UinputMouse {
 
 impl UinputMouse {
     pub(crate) fn create() -> io::Result<Self> {
-        let file = OpenOptions::new().write(true).open("/dev/uinput")?;
+        let file = OpenOptions::new()
+            .write(true)
+            .open("/dev/uinput")
+            .map_err(explain_uinput_open_error)?;
         let fd = file.as_raw_fd();
 
         // EV_SYN is implicit for uinput. Only advertise the classes actually used.
