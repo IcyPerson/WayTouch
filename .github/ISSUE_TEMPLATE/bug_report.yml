@@ -1,0 +1,88 @@
+name: Bug report
+description: Something does not work as documented.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a problem. Please fill in the
+        sections below so the issue can be reproduced without a round-trip of
+        questions. Never paste your IPC token (`~/.local/state/waytouch/ipc-token`) — it is a secret.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Also describe what you expected to happen instead.
+      placeholder: |
+        Steps to reproduce:
+        1. Start Waydroid and connect ADB
+        2. Open WayTouch and press "Start controller"
+        3. ...
+        Expected: ...
+        Actual: ...
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Which component is affected?
+      options:
+        - Desktop app (Qt GUI)
+        - Rust host (controller)
+        - Android editor app
+        - Android service (Waydroid side)
+        - Installation / permissions / packaging
+        - Documentation
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: WayTouch version
+      description: Run `waytouch-host --version` or check the release/AppImage you downloaded.
+      placeholder: "2.1.1"
+    validations:
+      required: true
+  - type: input
+    id: distro
+    attributes:
+      label: Linux distribution and desktop session
+      placeholder: "CachyOS, GNOME on Wayland"
+    validations:
+      required: true
+  - type: input
+    id: waydroid
+    attributes:
+      label: Waydroid and Android image
+      description: "`waydroid --version` and the Android image/lineage version you use."
+      placeholder: "Waydroid 1.4.3, lineage-21 (Android 11), x86_64"
+    validations:
+      required: false
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Doctor output
+      description: Output of `bash scripts/doctor.sh --runtime` (from a checkout) or the Diagnostics section of the app.
+      render: shell
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: Activity log from the desktop app or the controller output. Remove any personal data first.
+      render: text
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I completed the one-time input-permissions setup and logged out and back in.
+          required: false
+        - label: I checked the Troubleshooting section of the README for this symptom.
+          required: true
+        - label: This is not a security report (those go through SECURITY.md).
+          required: true

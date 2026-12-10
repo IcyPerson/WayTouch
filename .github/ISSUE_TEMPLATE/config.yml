@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and discussions
+    url: https://github.com/IcyPerson/WayTouch/discussions
+    about: Ask how to configure a game, a device or a profile before opening a bug report.
+  - name: Security reports
+    url: https://github.com/IcyPerson/WayTouch/blob/main/SECURITY.md
+    about: Report security-sensitive problems privately instead of opening a public issue.

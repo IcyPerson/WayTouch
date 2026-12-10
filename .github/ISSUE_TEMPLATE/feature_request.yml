@@ -1,0 +1,41 @@
+name: Feature request
+description: Suggest a mapping feature, input mode or workflow improvement.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: Describe the game or workflow that is hard or impossible today. Feature requests start from a concrete use case, not from a solution.
+      placeholder: "In <game>, camera aiming while moving requires ..."
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What should it do?
+      description: The behavior you expect, and which component should own it (desktop app, Rust host, Android editor).
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Which component should own it?
+      options:
+        - Desktop app (Qt GUI)
+        - Rust host (controller)
+        - Android editor app
+        - Android service (Waydroid side)
+        - Packaging / installation
+        - Not sure
+    validations:
+      required: false
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Scope checks
+      options:
+        - label: It works on Linux x86_64 with Waydroid (WayTouch's only supported target).
+          required: true
+        - label: It does not require bypassing a game's anti-cheat or detection protections.
+          required: true
