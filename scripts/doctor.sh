@@ -6,9 +6,102 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT/scripts/build-versions.sh"
 cd "$ROOT"
 
+MODE="build"
+if [[ "${1:-}" == "--runtime" ]]; then
+  MODE="runtime"
+elif [[ -n "${1:-}" ]]; then
+  echo "Usage: scripts/doctor.sh [--runtime]" >&2
+  echo "  (no arguments)  Check the development/build environment" >&2
+  echo "  --runtime       Check runtime prerequisites (input permissions, Waydroid, ADB)" >&2
+  exit 2
+fi
+
 FAILURES=0
-ok()   { printf '  [OK]   %s\n' "$1"; }
-fail() { printf '  [FAIL] %s\n' "$1" >&2; FAILURES=$((FAILURES + 1)); }
+WARNINGS=0
+ok()   { printf '  [OK]    %s\n' "$1"; }
+warn() { printf '  [WARN]  %s\n' "$1"; WARNINGS=$((WARNINGS + 1)); }
+fail() { printf '  [FAIL]  %s\n' "$1" >&2; FAILURES=$((FAILURES + 1)); }
+
+report() {
+  echo
+  if (( FAILURES == 0 && WARNINGS == 0 )); then
+    echo "All checks passed."
+    exit 0
+  fi
+  if (( FAILURES > 0 )); then
+    echo "$FAILURES check(s) failed, $WARNINGS warning(s)." >&2
+    exit 1
+  fi
+  echo "All required checks passed; $WARNINGS warning(s) reported."
+  exit 0
+}
+
+if [[ "$MODE" == "runtime" ]]; then
+  echo "WayTouch runtime prerequisites"
+  echo "User: $(id -un)   Repository: $ROOT"
+  echo
+
+  echo "Input device access"
+  if id -nG "$(id -un)" | tr ' ' '\n' | grep -qx input; then
+    ok "user '$(id -un)' is a member of the 'input' group"
+  else
+    fail "user '$(id -un)' is NOT in the 'input' group; run scripts/setup-input-permissions.sh, then log out and back in"
+  fi
+
+  if [[ -c /dev/uinput ]]; then
+    ok "/dev/uinput exists"
+    if [[ -w /dev/uinput ]]; then
+      ok "/dev/uinput is writable by the current user"
+    else
+      fail "/dev/uinput is not writable; install the WayTouch udev rule (scripts/setup-input-permissions.sh) and add yourself to the 'input' group, then log out and back in"
+    fi
+  else
+    fail "/dev/uinput does not exist; load the kernel module first: modprobe uinput"
+  fi
+
+  if compgen -G '/dev/input/event*' >/dev/null; then
+    ok "input event nodes are present under /dev/input"
+    if ls -l /dev/input/event* 2>/dev/null | awk '{print $1}' | grep -qv '^crw-rw----'; then
+      warn "some /dev/input/event* nodes are not root:input 0660; WayTouch may not be able to read your keyboard/mouse"
+    else
+      ok "input event nodes use the standard root:input 0660 permissions"
+    fi
+  else
+    warn "no /dev/input/event* nodes found; connect a keyboard and mouse"
+  fi
+
+  if [[ -f /etc/udev/rules.d/99-waytouch-input.rules ]]; then
+    ok "WayTouch udev rule is installed (/etc/udev/rules.d/99-waytouch-input.rules)"
+  else
+    warn "WayTouch udev rule is not installed; recommended: scripts/setup-input-permissions.sh"
+  fi
+
+  echo
+  echo "Android connection"
+  for tool in adb python3 openssl; do
+    if command -v "$tool" >/dev/null 2>&1; then
+      ok "$tool"
+    else
+      fail "$tool is not installed or not on PATH (required to start the Android service)"
+    fi
+  done
+
+  if command -v waydroid >/dev/null 2>&1; then
+    ok "waydroid"
+  else
+    warn "waydroid is not installed; WayTouch cannot start or connect the Android container"
+  fi
+
+  if command -v adb >/dev/null 2>&1; then
+    if adb get-state >/dev/null 2>&1; then
+      ok "an ADB device is connected"
+    else
+      warn "no ADB device; start Waydroid and run: waydroid adb connect"
+    fi
+  fi
+
+  report
+fi
 
 if [[ -x "$ROOT/.tools/kotlin-$WAYTOUCH_KOTLIN_VERSION/bin/kotlinc" ]]; then
   PATH="$ROOT/.tools/kotlin-$WAYTOUCH_KOTLIN_VERSION/bin:$PATH"
@@ -30,6 +123,34 @@ ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/android/SDK}}"
 echo "WayTouch build environment"
 echo "Repository: $ROOT"
 echo "Android SDK: $ANDROID_HOME"
+echo
+
+echo "Version consistency"
+CARGO_VERSION="$(python3 - "$ROOT/rust-host/Cargo.toml" <<'PY'
+import re, sys
+from pathlib import Path
+text = Path(sys.argv[1]).read_text(encoding="utf-8")
+match = re.search(r'^version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"', text, re.MULTILINE)
+print(match.group(1) if match else "")
+PY
+)"
+MANIFEST_VERSION="$(python3 - "$ROOT/android-editor/src/main/AndroidManifest.xml" <<'PY'
+import re, sys
+from pathlib import Path
+text = Path(sys.argv[1]).read_text(encoding="utf-8")
+match = re.search(r'android:versionName="([0-9]+\.[0-9]+\.[0-9]+)"', text)
+print(match.group(1) if match else "")
+PY
+)"
+if [[ -n "$CARGO_VERSION" && -n "$MANIFEST_VERSION" ]]; then
+  if [[ "$CARGO_VERSION" == "$MANIFEST_VERSION" ]]; then
+    ok "single product version: $CARGO_VERSION (Cargo.toml == AndroidManifest.xml)"
+  else
+    fail "version drift: rust-host/Cargo.toml says $CARGO_VERSION but AndroidManifest.xml says $MANIFEST_VERSION; keep them identical (scripts/release.sh updates both)"
+  fi
+else
+  fail "could not read the version from Cargo.toml and/or AndroidManifest.xml"
+fi
 echo
 
 for tool in git cargo rustc java javac curl unzip zip keytool; do
@@ -76,7 +197,7 @@ if command -v java >/dev/null 2>&1; then
 fi
 
 if command -v "$KOTLINC_BIN" >/dev/null 2>&1 || [[ -x "$KOTLINC_BIN" ]]; then
-  KOTLIN_VERSION_LINE="$("$KOTLINC_BIN" -version 2>&1 || true)"
+  KOTLIN_VERSION_LINE="$($KOTLINC_BIN -version 2>&1 || true)"
   if [[ "$KOTLIN_VERSION_LINE" == *" $WAYTOUCH_KOTLIN_VERSION "* ]]; then
     ok "Kotlin $WAYTOUCH_KOTLIN_VERSION"
   else
@@ -85,13 +206,13 @@ if command -v "$KOTLINC_BIN" >/dev/null 2>&1 || [[ -x "$KOTLINC_BIN" ]]; then
 fi
 
 if [[ -x "$PYTHON_BIN" ]] || command -v "$PYTHON_BIN" >/dev/null 2>&1; then
-  PYTHON_VERSION="$("$PYTHON_BIN" -c 'import sys; print(".".join(map(str, sys.version_info[:3])))' 2>/dev/null || true)"
+  PYTHON_VERSION="$($PYTHON_BIN -c 'import sys; print(".".join(map(str, sys.version_info[:3])))' 2>/dev/null || true)"
   if "$PYTHON_BIN" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)' 2>/dev/null; then
     ok "Python $PYTHON_VERSION"
   else
     fail "Python 3.10 or newer is required"
   fi
-  PYSIDE_VERSION="$("$PYTHON_BIN" -c 'import PySide6; print(PySide6.__version__)' 2>/dev/null || true)"
+  PYSIDE_VERSION="$($PYTHON_BIN -c 'import PySide6; print(PySide6.__version__)' 2>/dev/null || true)"
   if [[ "$PYSIDE_VERSION" == "$WAYTOUCH_PYSIDE6_VERSION" ]]; then
     ok "PySide6 $PYSIDE_VERSION"
   else
@@ -116,6 +237,7 @@ for tool in aapt apksigner; do
 done
 
 echo
+echo "Runtime hint: scripts/doctor.sh --runtime checks input permissions, Waydroid and ADB."
 if (( FAILURES == 0 )); then
   echo "All required build tools are available."
   exit 0

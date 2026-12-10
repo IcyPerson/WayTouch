@@ -1,0 +1,12 @@
+# WayTouch input access.
+#
+# The Rust host opens /dev/uinput to create its virtual mouse and reads the
+# selected keyboard/mouse nodes under /dev/input. Most distributions already
+# expose /dev/input/* as root:input 0660, but the static uinput node usually
+# needs a rule like this one (the same approach used by input-remapper).
+#
+# Install to /etc/udev/rules.d/ (scripts/setup-input-permissions.sh does this
+# for you) and reload with:
+#   sudo udevadm control --reload-rules && sudo udevadm trigger
+
+KERNEL=="uinput", MODE="0660", GROUP="input", OPTIONS+="static_node=uinput"
