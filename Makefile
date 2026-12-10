@@ -24,13 +24,13 @@ setup:
 	./scripts/setup-dev.sh
 
 doctor:
-	./scripts/doctor.sh
+	bash ./scripts/doctor.sh
 
 doctor-runtime:
-	./scripts/doctor.sh --runtime
+	bash ./scripts/doctor.sh --runtime
 
 build: doctor
-	./scripts/build.sh
+	bash ./scripts/build.sh
 
 test: build
 
@@ -55,7 +55,7 @@ appimage:
 	bash ./scripts/build-appimage.sh
 
 release:
-	./scripts/release.sh
+	bash ./scripts/release.sh
 
 clean:
 	cargo clean --manifest-path rust-host/Cargo.toml
