@@ -121,7 +121,7 @@ APPIMAGE_EXTRACT_AND_RUN=1 "$HOME/Applications/WayTouch-x86_64.AppImage"
 یک دستور از خود مخزن (با pkexec یا sudo اجازه می‌گیرد):
 
 ```bash
-./scripts/setup-input-permissions.sh
+bash scripts/setup-input-permissions.sh
 ```
 
 این اسکریپت `packaging/udev/99-waytouch-input.rules` را در `/etc/udev/rules.d/` نصب می‌کند (نود `/dev/uinput` را به‌صورت `root:input 0660` در دسترس می‌گذارد)، کاربر شما را به گروه `input` اضافه می‌کند و قوانین udev را بارگذاری مجدد می‌کند. **پس از آن یک بار خروج و ورود دوباره** لازم است تا عضویت گروه اعمال شود. این اسکریپت بدون نیاز به مخزن هم کار می‌کند؛ مثلاً برای کاربران AppImage.
@@ -129,7 +129,7 @@ APPIMAGE_EXTRACT_AND_RUN=1 "$HOME/Applications/WayTouch-x86_64.AppImage"
 برای اطمینان از آماده‌بودن همه‌چیز:
 
 ```bash
-./scripts/doctor.sh --runtime
+bash scripts/doctor.sh --runtime
 ```
 
 معادل دستی همین مراحل برای مرجع:
@@ -291,7 +291,7 @@ WayTouch در صورت وجود از مسیرهای پایدار `/dev/input/by-
 
 **خطای `Permission denied` هنگام بازکردن `/dev/input/...` یا `/dev/uinput`**
 
-تنظیم یک‌بارهٔ [دسترسی‌های ورودی](#دسترسیهای-ورودی-یک-بار-لازم-است) را انجام دهید و یک بار خروج و ورود دوباره کنید. `./scripts/doctor.sh --runtime` دقیقاً می‌گوید کدام بخش کم است.
+تنظیم یک‌بارهٔ [دسترسی‌های ورودی](#دسترسیهای-ورودی-یک-بار-لازم-است) را انجام دهید و یک بار خروج و ورود دوباره کنید. `bash scripts/doctor.sh --runtime` دقیقاً می‌گوید کدام بخش کم است.
 
 **خطای `/dev/uinput does not exist`**
 
