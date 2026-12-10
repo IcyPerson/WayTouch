@@ -89,6 +89,27 @@ chmod +x "$HOME/Applications/WayTouch-x86_64.AppImage"
 "$HOME/Applications/WayTouch-x86_64.AppImage"
 ```
 
+> If this download returns **404**, no release has been published yet. Check the
+> [releases page](https://github.com/IcyPerson/WayTouch/releases), or build from
+> source as described below. A maintainer publishes the next tagged version with
+> `make release`.
+
+Verify the download against the published checksums:
+
+```bash
+curl -fL https://github.com/IcyPerson/WayTouch/releases/latest/download/SHA256SUMS -o SHA256SUMS
+sha256sum --ignore-missing -c SHA256SUMS
+```
+
+A portable `waytouch-linux-x86_64.tar.gz` installer bundle is published next to
+the AppImage. `scripts/install-from-release.sh` downloads it, verifies its
+checksum and installs it for the current user; see the bundle's own
+`waytouch/scripts/install-release.sh` for the manual equivalent.
+
+**Before your first session, complete the one-time [input permissions](#input-permissions-required-once)
+setup.** Without it the controller fails with `Permission denied` on `/dev/input`
+or `/dev/uinput`.
+
 On systems without FUSE support, run it in extract-and-run mode:
 
 ```bash
@@ -100,6 +121,36 @@ The AppImage is read-only. Editable profiles are stored under `$XDG_CONFIG_HOME/
 After starting Waydroid and connecting ADB, open the AppImage and use the **Start / restart Android** control in the dashboard.
 
 The release APK is debug-signed until a persistent Android release keystore is configured in the repository's Actions secrets. Debug-signed APKs are suitable for fresh installs and testing; stable APK upgrades require the same release signing key for every version.
+
+## Input permissions (required once)
+
+WayTouch's controller reads your keyboard and mouse through Linux evdev and creates its virtual mouse through `/dev/uinput`. Both require the current user to be in the `input` group, and `/dev/uinput` usually needs a udev rule — most distributions do not grant this by default.
+
+One command from the repository (elevates through pkexec or sudo):
+
+```bash
+bash scripts/setup-input-permissions.sh
+```
+
+It installs `packaging/udev/99-waytouch-input.rules` to `/etc/udev/rules.d/` (exposes `/dev/uinput` as `root:input 0660`), adds your user to the `input` group and reloads the udev rules. **Log out and back in afterwards** so the group membership applies. The script also works standalone, without a repository checkout, for AppImage users.
+
+Verify that everything is ready:
+
+```bash
+bash scripts/doctor.sh --runtime
+```
+
+The manual equivalent, for reference:
+
+```bash
+sudo modprobe uinput
+echo 'KERNEL=="uinput", MODE="0660", GROUP="input", OPTIONS+="static_node=uinput"' \
+  | sudo tee /etc/udev/rules.d/99-waytouch-input.rules
+sudo udevadm control --reload-rules && sudo udevadm trigger
+sudo usermod -aG input "$USER"   # then log out and back in
+```
+
+Note for Ubuntu/Fedora users: the `input` group exists by default; after `usermod` you must start a new login session (reboot if unsure). On Arch/CachyOS the same steps apply and most desktop setups already have the group rule for `/dev/input/*`.
 
 ## Set up the build environment
 
@@ -150,6 +201,7 @@ Common Makefile targets:
 |---|---|
 | `make setup` | Prepare local Python and Kotlin tools |
 | `make doctor` | Check the development environment |
+| `make doctor-runtime` | Check input permissions, Waydroid and ADB |
 | `make build` | Build the project and run automated checks |
 | `make test` | Run the full build checks |
 | `make rust-test` | Check Rust formatting, run tests, and run Clippy |
@@ -206,29 +258,72 @@ To add a desktop application-menu entry, run `./scripts/install-desktop.sh`.
 
 ## Profiles and input devices
 
-`profiles/default.json` contains the display size, keyboard and mouse device paths, joystick settings, mouse-look options, cursor settings, and action bindings.
-
-The device paths in the example profile may not match your computer. Check them in the GUI or run:
+`profiles/default.json` is a **portable template**: it ships with an empty device list, a neutral fallback display size (calibrated from the Android display at every start) and a full example layout. Run **Discover input devices** in the desktop app, or the following command, to fill in your computer's devices on first use:
 
 ```bash
-./rust-host/target/release/waytouch-host devices
-./rust-host/target/release/waytouch-host discover
-```
-
-To inspect a profile and apply discovered device paths:
-
-```bash
-./rust-host/target/release/waytouch-host profile-check profiles/default.json
 ./rust-host/target/release/waytouch-host discover --apply profiles/default.json
 ```
 
-Review the profile after applying device discovery. WayTouch uses stable `/dev/input/by-id` or `/dev/input/by-path` links where available; do not copy another computer's device paths unchanged.
+The template and every saved profile carry a `schema_version` field. Profiles written by a newer WayTouch still load on an older host (unknown fields are ignored); a newer `schema_version` is rejected with a clear update message instead of a cryptic parse error.
+
+### Writing key bindings by hand
+
+Input codes may be written either as the raw Linux event code (`57`) or as its canonical evdev name (`KEY_SPACE`, `BTN_LEFT`, `KEY_LEFTSHIFT`); both are accepted for movement keys and action buttons, and names are case-insensitive. The numeric code is kept on the wire and in saved files so the Android service and both editors keep one stable representation.
+
+```json
+"movement": {
+  "keys": { "up": "KEY_W", "left": "KEY_A", "down": "KEY_S", "right": "KEY_D" }
+}
+```
+
+To inspect a profile and list its devices:
+
+```bash
+./rust-host/target/release/waytouch-host devices
+./rust-host/target/release/waytouch-host profile-check profiles/default.json
+```
+
+WayTouch uses stable `/dev/input/by-id` or `/dev/input/by-path` links where available; do not copy another computer's device paths unchanged.
 
 ## Input capture and safety
 
 When the controller is running, selected keyboard and mouse devices are grabbed exclusively through Linux evdev. Other desktop applications will not receive input from those devices until WayTouch releases them. Use `Ctrl` + `Alt` + `Esc` to stop the controller and release captured input.
 
 The Android connections use ADB forwarding and a per-start IPC token. The host stores the token under `$XDG_STATE_HOME/waytouch/` (or `$HOME/.local/state/waytouch/`). Do not share this token or add it to Git.
+
+## Troubleshooting
+
+**`Permission denied` opening `/dev/input/...` or `/dev/uinput`**
+
+Complete the one-time [input permissions](#input-permissions-required-once) setup and log out and back in. `bash scripts/doctor.sh --runtime` tells you exactly which piece is missing.
+
+**`/dev/uinput does not exist`**
+
+The uinput kernel module is not loaded: `sudo modprobe uinput`. The udev rule installed by the setup script also makes sure the node is created on future boots.
+
+**`No ADB device` when starting the Android service**
+
+Start Waydroid first, then connect ADB:
+
+```bash
+waydroid status
+waydroid adb connect
+adb devices -l
+```
+
+The desktop app retries `waydroid adb connect` automatically, rate-limited.
+
+**Input is captured and the keyboard/mouse feels stuck**
+
+Press `Ctrl` + `Alt` + `Esc` — this always stops the controller and releases every captured device. `F1` toggles mouse capture, `F2` toggles the camera Aim lock; both are listed in [Default controls](#default-controls).
+
+**`profile has no discovered keyboard/mouse assignment`**
+
+The portable default profile starts with an empty device list on purpose. Run **Discover input devices** in the desktop app or `waytouch-host discover --apply <profile.json>`.
+
+**`profile schema version N is newer than this WayTouch host supports`**
+
+The profile was saved by a newer WayTouch release. Update WayTouch (or remove the `schema_version` bump only if you know the profile does not use new fields).
 
 ## Tests
 
@@ -253,5 +348,5 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup, build command
 - The Linux input backend depends on evdev; the host controller is not supported on Windows or macOS.
 - WayTouch is designed for Waydroid. Other Android environments are not covered by the current setup scripts.
 - Game compatibility depends on how each game handles injected touch and mouse events.
-- The default profile is an example. Screen positions and bindings need to match the game and display in use.
+- The default profile is a portable template: screen positions and bindings are examples and still need to match the game and display in use.
 - Captured input devices are unavailable to other desktop applications while the controller is active.

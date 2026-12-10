@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
 
 const EV_KEY: u16 = EventType::KEY.0;
 const INPUT_DOWN: i32 = 1;
@@ -27,6 +28,90 @@ const RESERVED_EMERGENCY_CODES: [u16; 7] = [
 /// Shared button-name limit across Rust, the Android service, and both editors.
 const MAX_BUTTON_NAME_LENGTH: usize = 40;
 
+/// Profile file schema understood by this host. Every saved profile records
+/// the version it was written with; a missing `schema_version` means the
+/// original version 1 format. Unknown fields are tolerated instead of
+/// rejected, so a profile saved by a newer WayTouch still loads here after
+/// the fields it does not know are ignored.
+pub(crate) const PROFILE_SCHEMA_VERSION: u32 = 1;
+
+fn current_profile_schema_version() -> u32 {
+    PROFILE_SCHEMA_VERSION
+}
+
+/// Parse a canonical evdev name such as `KEY_SPACE` or `BTN_LEFT` (case
+/// insensitive) into its Linux event code.
+fn parse_input_code_name(name: &str) -> Result<u16, String> {
+    let normalized = name.trim().to_ascii_uppercase();
+    KeyCode::from_str(&normalized)
+        .map(|code| code.0)
+        .map_err(|_| {
+            format!(
+                "unknown input code name '{name}': use a Linux KEY_*/BTN_* name \
+             (for example KEY_SPACE or BTN_LEFT) or a numeric event code"
+            )
+        })
+}
+
+/// Profile input codes accept two writings: the raw Linux event code
+/// (`57`) and the canonical evdev name (`KEY_SPACE`). Serialization always
+/// writes the numeric code, so the Android layout channel, both editors and
+/// hand-edited profiles keep one stable wire representation.
+pub(crate) fn deserialize_input_code<'de, D>(deserializer: D) -> Result<u16, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    struct InputCodeVisitor;
+
+    impl<'de> serde::de::Visitor<'de> for InputCodeVisitor {
+        type Value = u16;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("a Linux input code number or a KEY_*/BTN_* name")
+        }
+
+        fn visit_u64<E: serde::de::Error>(self, value: u64) -> Result<u16, E> {
+            u16::try_from(value)
+                .map_err(|_| E::custom(format!("input code {value} is outside 0..=65535")))
+        }
+
+        fn visit_i64<E: serde::de::Error>(self, value: i64) -> Result<u16, E> {
+            u16::try_from(value)
+                .map_err(|_| E::custom(format!("input code {value} is outside 0..=65535")))
+        }
+
+        fn visit_str<E: serde::de::Error>(self, value: &str) -> Result<u16, E> {
+            parse_input_code_name(value).map_err(E::custom)
+        }
+    }
+
+    deserializer.deserialize_any(InputCodeVisitor)
+}
+
+/// `Option<u16>` variant of [`deserialize_input_code`] for layout fields that
+/// are absent in the original position-only Android layout schema.
+fn deserialize_optional_input_code<'de, D>(deserializer: D) -> Result<Option<u16>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    match Option::<serde_json::Value>::deserialize(deserializer)? {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(serde_json::Value::Number(number)) => number
+            .as_u64()
+            .and_then(|value| u16::try_from(value).ok())
+            .map(Some)
+            .ok_or_else(|| {
+                serde::de::Error::custom(format!("input code {number} is outside 0..=65535"))
+            }),
+        Some(serde_json::Value::String(name)) => parse_input_code_name(&name)
+            .map(Some)
+            .map_err(serde::de::Error::custom),
+        Some(other) => Err(serde::de::Error::custom(format!(
+            "input code must be a number or a KEY_*/BTN_* name, not {other}"
+        ))),
+    }
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum ButtonSource {
@@ -35,8 +120,9 @@ pub(crate) enum ButtonSource {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub(crate) struct Profile {
+    #[serde(default = "current_profile_schema_version")]
+    pub(crate) schema_version: u32,
     #[serde(default)]
     pub(crate) layout_revision: u64,
     pub(crate) display: DisplayConfig,
@@ -48,7 +134,6 @@ pub(crate) struct Profile {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub(crate) struct DisplayConfig {
     width: u32,
     height: u32,
@@ -57,7 +142,6 @@ pub(crate) struct DisplayConfig {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub(crate) struct DeviceConfig {
     keyboard: Vec<PathBuf>,
     mouse: Vec<PathBuf>,
@@ -66,7 +150,6 @@ pub(crate) struct DeviceConfig {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub(crate) struct MovementConfig {
     center: [f32; 2],
     radius: f32,
@@ -74,19 +157,22 @@ pub(crate) struct MovementConfig {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub(crate) struct MovementKeys {
+    #[serde(deserialize_with = "deserialize_input_code")]
     up: u16,
+    #[serde(deserialize_with = "deserialize_input_code")]
     left: u16,
+    #[serde(deserialize_with = "deserialize_input_code")]
     down: u16,
+    #[serde(deserialize_with = "deserialize_input_code")]
     right: u16,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
-#[serde(deny_unknown_fields)]
 pub(crate) struct ButtonConfig {
     name: String,
     source: ButtonSource,
+    #[serde(deserialize_with = "deserialize_input_code")]
     code: u16,
     position: [f32; 2],
 }
@@ -94,14 +180,12 @@ pub(crate) struct ButtonConfig {
 /// Shared Android/Linux layout and input-binding snapshot.
 /// Optional fields accept the original position-only schema during migration.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
-#[serde(deny_unknown_fields)]
 pub(crate) struct LayoutSnapshot {
     movement: LayoutMovement,
     buttons: Vec<LayoutButton>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
-#[serde(deny_unknown_fields)]
 struct LayoutMovement {
     center: [f32; 2],
     radius: f32,
@@ -110,20 +194,37 @@ struct LayoutMovement {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
-#[serde(deny_unknown_fields)]
 struct LayoutButton {
     name: String,
     position: [f32; 2],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     source: Option<ButtonSource>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_optional_input_code"
+    )]
     code: Option<u16>,
 }
 
 impl Profile {
     pub(crate) fn load(path: &Path) -> Result<Self, Box<dyn std::error::Error>> {
         let bytes = fs::read(path)?;
-        let profile: Self = serde_json::from_slice(&bytes)?;
+        let value: serde_json::Value = serde_json::from_slice(&bytes)?;
+        let declared_schema = value
+            .get("schema_version")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(u64::from(PROFILE_SCHEMA_VERSION));
+        if declared_schema > u64::from(PROFILE_SCHEMA_VERSION) {
+            return Err(format!(
+                "profile schema version {declared_schema} is newer than this WayTouch host \
+                 supports ({PROFILE_SCHEMA_VERSION}); update WayTouch to load this profile"
+            )
+            .into());
+        }
+        // Older profile schema versions would be migrated in place here, one
+        // step at a time, before the typed parse below.
+        let profile: Self = serde_json::from_value(value)?;
         profile.validate()?;
         Ok(profile)
     }
@@ -231,6 +332,12 @@ impl Profile {
     }
 
     fn validate(&self) -> Result<(), String> {
+        if self.schema_version > PROFILE_SCHEMA_VERSION {
+            return Err(format!(
+                "profile schema version {} is newer than this host supports ({PROFILE_SCHEMA_VERSION})",
+                self.schema_version
+            ));
+        }
         if self.display.width < 2 || self.display.height < 2 {
             return Err("display width and height must both be at least 2".into());
         }
@@ -992,6 +1099,7 @@ mod tests {
 
     fn profile() -> Profile {
         Profile {
+            schema_version: PROFILE_SCHEMA_VERSION,
             layout_revision: 0,
             display: DisplayConfig {
                 width: 1920,
@@ -1061,6 +1169,188 @@ mod tests {
         value.as_object_mut().unwrap().remove("layout_revision");
         let loaded: Profile = serde_json::from_value(value).unwrap();
         assert_eq!(loaded.layout_revision, 0);
+        assert_eq!(loaded.schema_version, PROFILE_SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn profiles_without_schema_version_default_to_the_current_schema() {
+        let mut value = serde_json::to_value(profile()).unwrap();
+        value.as_object_mut().unwrap().remove("schema_version");
+        let loaded: Profile = serde_json::from_value(value).unwrap();
+        assert_eq!(loaded.schema_version, PROFILE_SCHEMA_VERSION);
+        assert!(loaded.validate().is_ok());
+    }
+
+    #[test]
+    fn unknown_future_profile_fields_are_tolerated() {
+        let mut value = serde_json::to_value(profile()).unwrap();
+        let root = value.as_object_mut().unwrap();
+        root.insert(
+            "future_top_level_feature".into(),
+            serde_json::json!({ "enabled": true }),
+        );
+        let loaded: Profile = serde_json::from_value(value).unwrap();
+        assert!(loaded.validate().is_ok());
+    }
+
+    #[test]
+    fn newer_profile_schema_versions_fail_with_an_update_hint() {
+        let mut value = serde_json::to_value(profile()).unwrap();
+        value["schema_version"] = serde_json::json!(PROFILE_SCHEMA_VERSION + 1);
+        let path = std::env::temp_dir().join(format!(
+            "waytouch-profile-{}-newer-schema.json",
+            std::process::id()
+        ));
+        fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+
+        let error = Profile::load(&path).unwrap_err().to_string();
+        assert!(
+            error.contains("newer than this WayTouch host supports"),
+            "{error}"
+        );
+
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn input_codes_accept_canonical_evdev_names() {
+        let profile: Profile = serde_json::from_value(serde_json::json!({
+            "schema_version": PROFILE_SCHEMA_VERSION,
+            "display": { "width": 1920, "height": 1080 },
+            "devices": {
+                "keyboard": ["/dev/input/event2"],
+                "mouse": ["/dev/input/event13"],
+                "suppress": []
+            },
+            "movement": {
+                "center": [0.16, 0.78],
+                "radius": 0.07,
+                "keys": {
+                    "up": "KEY_I",
+                    "left": "key_j",
+                    "down": "KEY_K",
+                    "right": "KEY_L"
+                }
+            },
+            "buttons": [
+                { "name": "jump", "source": "key", "code": "KEY_SPACE", "position": [0.83, 0.81] },
+                { "name": "fire", "source": "mouse", "code": "BTN_LEFT", "position": [0.88, 0.56] }
+            ]
+        }))
+        .unwrap();
+
+        assert_eq!(profile.movement.keys.up, KeyCode::KEY_I.0);
+        assert_eq!(profile.movement.keys.left, KeyCode::KEY_J.0);
+        assert_eq!(profile.movement.keys.down, KeyCode::KEY_K.0);
+        assert_eq!(profile.movement.keys.right, KeyCode::KEY_L.0);
+        assert_eq!(profile.buttons[0].code, KeyCode::KEY_SPACE.0);
+        assert_eq!(profile.buttons[1].code, 272);
+        assert!(profile.validate().is_ok());
+    }
+
+    #[test]
+    fn unknown_input_code_names_fail_with_format_guidance() {
+        let result: Result<Profile, _> = serde_json::from_value(serde_json::json!({
+            "schema_version": PROFILE_SCHEMA_VERSION,
+            "display": { "width": 1920, "height": 1080 },
+            "devices": {
+                "keyboard": ["/dev/input/event2"],
+                "mouse": ["/dev/input/event13"],
+                "suppress": []
+            },
+            "movement": {
+                "center": [0.16, 0.78],
+                "radius": 0.07,
+                "keys": {
+                    "up": "KEY_SPCE",
+                    "left": "KEY_J",
+                    "down": "KEY_K",
+                    "right": "KEY_L"
+                }
+            },
+            "buttons": []
+        }));
+        let error = result.unwrap_err().to_string();
+        assert!(
+            error.contains("unknown input code name 'KEY_SPCE'"),
+            "{error}"
+        );
+        assert!(error.contains("KEY_SPACE or BTN_LEFT"), "{error}");
+    }
+
+    #[test]
+    fn profile_serialization_keeps_numeric_input_codes_on_the_wire() {
+        let profile: Profile = serde_json::from_value(serde_json::json!({
+            "schema_version": PROFILE_SCHEMA_VERSION,
+            "display": { "width": 1920, "height": 1080 },
+            "devices": {
+                "keyboard": ["/dev/input/event2"],
+                "mouse": ["/dev/input/event13"],
+                "suppress": []
+            },
+            "movement": {
+                "center": [0.16, 0.78],
+                "radius": 0.07,
+                "keys": {
+                    "up": "KEY_I",
+                    "left": "KEY_J",
+                    "down": "KEY_K",
+                    "right": "KEY_L"
+                }
+            },
+            "buttons": [
+                { "name": "jump", "source": "key", "code": "KEY_SPACE", "position": [0.83, 0.81] }
+            ]
+        }))
+        .unwrap();
+
+        let value = serde_json::to_value(&profile).unwrap();
+        assert_eq!(
+            value["movement"]["keys"]["up"],
+            serde_json::json!(KeyCode::KEY_I.0)
+        );
+        assert_eq!(
+            value["buttons"][0]["code"],
+            serde_json::json!(KeyCode::KEY_SPACE.0)
+        );
+        assert_eq!(
+            value["schema_version"],
+            serde_json::json!(PROFILE_SCHEMA_VERSION)
+        );
+    }
+
+    #[test]
+    fn android_layout_snapshots_accept_named_codes_too() {
+        let layout: LayoutSnapshot = serde_json::from_value(serde_json::json!({
+            "movement": {
+                "center": [0.32, 0.38],
+                "radius": 0.14,
+                "keys": {
+                    "up": "KEY_W",
+                    "left": "KEY_A",
+                    "down": "KEY_S",
+                    "right": "KEY_D"
+                }
+            },
+            "buttons": [
+                {
+                    "name": "jump",
+                    "position": [0.75, 0.82],
+                    "source": "key",
+                    "code": "KEY_SPACE"
+                }
+            ]
+        }))
+        .unwrap();
+
+        assert_eq!(layout.movement.keys.as_ref().unwrap().up, KeyCode::KEY_W.0);
+        assert_eq!(layout.buttons[0].code, Some(KeyCode::KEY_SPACE.0));
+
+        let value = serde_json::to_value(&layout).unwrap();
+        assert_eq!(
+            value["buttons"][0]["code"],
+            serde_json::json!(KeyCode::KEY_SPACE.0)
+        );
     }
 
     #[test]

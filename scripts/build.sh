@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Surface the failing command and line as a GitHub Actions annotation so a
+# red check explains itself on the PR page instead of only in the raw log.
+trap 'echo "::error::scripts/build.sh failed at line $LINENO running: $BASH_COMMAND" >&2' ERR
+
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=build-versions.sh
 source "$ROOT/scripts/build-versions.sh"
@@ -89,7 +93,7 @@ QT_QPA_PLATFORM=offscreen "$PYTHON_BIN" "$ROOT/gui/test_qml.py"
 QT_QPA_PLATFORM=offscreen "$PYTHON_BIN" "$ROOT/gui/test_backend_conflict.py"
 QT_QPA_PLATFORM=offscreen "$PYTHON_BIN" "$ROOT/gui/test_controller_state.py"
 QT_QPA_PLATFORM=offscreen "$PYTHON_BIN" "$ROOT/gui/test_profile_shapes.py"
-bash -n "$ROOT/scripts/start-server.sh" "$ROOT/scripts/waytouch-gui" "$ROOT/scripts/install-desktop.sh" "$ROOT/scripts/build-android-editor.sh" "$ROOT/scripts/install-android-editor.sh" "$ROOT/scripts/install-release.sh" "$ROOT/scripts/install-from-release.sh" "$ROOT/scripts/build-appimage.sh" "$ROOT/AppImage/AppRun" "$ROOT/scripts/release.sh" "$ROOT/scripts/install-kotlin.sh" "$ROOT/scripts/setup-dev.sh" "$ROOT/scripts/doctor.sh"
+bash -n "$ROOT/scripts/start-server.sh" "$ROOT/scripts/waytouch-gui" "$ROOT/scripts/install-desktop.sh" "$ROOT/scripts/build-android-editor.sh" "$ROOT/scripts/install-android-editor.sh" "$ROOT/scripts/install-release.sh" "$ROOT/scripts/install-from-release.sh" "$ROOT/scripts/build-appimage.sh" "$ROOT/AppImage/AppRun" "$ROOT/scripts/release.sh" "$ROOT/scripts/install-kotlin.sh" "$ROOT/scripts/setup-dev.sh" "$ROOT/scripts/doctor.sh" "$ROOT/scripts/setup-input-permissions.sh"
 
 echo "[7/7] Building the Android notification layout editor APK"
 bash "$ROOT/scripts/build-android-editor.sh"
