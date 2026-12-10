@@ -12,6 +12,7 @@ All notable user-facing and reliability changes will be recorded here.
 - `/dev/uinput` wait logic no longer assumes one distribution's udev policy; a node without group access now warns instead of aborting startup.
 - The release workflow now publishes the `waytouch-linux-x86_64.tar.gz` installer bundle that `scripts/install-from-release.sh` expects, alongside the AppImage, per-artifact binaries, APK, checksums and release notes.
 - Fixed a quoting bug in `scripts/release.sh` that mangled the planned-release summary output.
+- The Makefile and both READMEs invoke the four scripts touched by this PR (`doctor.sh`, `build.sh`, `release.sh`, `setup-input-permissions.sh`) through `bash`, so a fresh clone works regardless of the scripts' executable bit (files written through the GitHub contents API always land as mode 644).
 
 ### Profile format
 - Profiles now carry a `schema_version` field. Unknown fields from newer WayTouch versions are tolerated instead of rejecting the whole file, and a newer `schema_version` fails with a clear update instruction.
