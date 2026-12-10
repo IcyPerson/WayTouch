@@ -2,8 +2,9 @@
 set -Eeuo pipefail
 
 # WayTouch one-command release publisher.
-# Creates a version bump commit + annotated vX.Y.Z tag, atomically pushes both,
-# then watches .github/workflows/release.yml until the public GitHub Release exists.
+# Creates a version bump commit (AndroidManifest.xml + Cargo.toml + Cargo.lock),
+# an annotated vX.Y.Z tag, atomically pushes both, then watches
+# .github/workflows/release.yml until the public GitHub Release exists.
 
 REPOSITORY="${WAYTOUCH_REPOSITORY:-IcyPerson/WayTouch}"
 REMOTE="${WAYTOUCH_REMOTE:-origin}"
@@ -83,9 +84,13 @@ done
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || fail 'Run this script from inside a WayTouch Git checkout.'
 cd "$ROOT"
 MANIFEST='android-editor/src/main/AndroidManifest.xml'
+CARGO_MANIFEST='rust-host/Cargo.toml'
+CARGO_LOCK='rust-host/Cargo.lock'
 RELEASE_WORKFLOW='.github/workflows/release.yml'
 
 [[ -f "$MANIFEST" ]] || fail "Android manifest not found: $MANIFEST"
+[[ -f "$CARGO_MANIFEST" ]] || fail "Cargo manifest not found: $CARGO_MANIFEST"
+[[ -f "$CARGO_LOCK" ]] || fail "Cargo lockfile not found: $CARGO_LOCK"
 [[ -f "$RELEASE_WORKFLOW" ]] || fail "Release workflow not found: $RELEASE_WORKFLOW"
 grep -Eq "tags:[[:space:]]*$|-[[:space:]]+'v\*'" "$RELEASE_WORKFLOW" || \
   fail 'The Release workflow does not appear to have the v* tag trigger.'
@@ -131,6 +136,20 @@ if not match:
 print(match.group(1))
 PY
 )" || fail 'Could not read the current Android application version.'
+
+# All shipped components must agree on one product version before a release.
+CARGO_CURRENT_VERSION="$(python3 - "$CARGO_MANIFEST" <<'PY'
+import re, sys
+from pathlib import Path
+text = Path(sys.argv[1]).read_text(encoding='utf-8')
+match = re.search(r'^version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"', text, re.MULTILINE)
+if not match:
+    raise SystemExit('Could not read the Cargo package version')
+print(match.group(1))
+PY
+)" || fail 'Could not read the current Cargo package version.'
+[[ "$CARGO_CURRENT_VERSION" == "$MANIFEST_VERSION" ]] || \
+  fail "Version drift: AndroidManifest.xml says $MANIFEST_VERSION but $CARGO_MANIFEST says $CARGO_CURRENT_VERSION. Align them first (scripts/doctor.sh reports this too)."
 
 BASE_VERSION="$MANIFEST_VERSION"
 if [[ -n "$LATEST_TAG" ]]; then
@@ -189,65 +208,95 @@ PY
 NEXT_CODE=$((CURRENT_CODE + 1))
 
 printf '\nPlanned release\n'
-printf '  Repository:      %s\n' "$REPOSITORY
+printf '  Repository:      %s\n' "$REPOSITORY"
 printf '  Branch:          %s\n' "$BRANCH"
 printf '  Previous tag:    %s\n' "${LATEST_TAG:-none (first tagged release)}"
 printf '  New tag:         %s\n' "$TAG"
 printf '  Android version: %s -> %s (versionCode %s -> %s)\n' "$MANIFEST_VERSION" "$VERSION" "$CURRENT_CODE" "$NEXT_CODE"
-printf '  Local build:     %s\n' "$([[ "$SKIP_BUILD" -eq 1 ]] && echo skipped || echo enabled)"
-printf '  Wait for release:%s\n' "$([[ "$WAIT_FOR_RELEASE" -eq 1 ]] && echo ' yes' || echo ' no')"
+printf '  Updated files:   %s, %s, %s\n' "$MANIFEST" "$CARGO_MANIFEST" "$CARGO_LOCK"
+printf '  Local build:     %s\n' "$( [[ "$SKIP_BUILD" -eq 1 ]] && echo skipped || echo enabled)"
+printf '  Wait for release:%s\n' "$( [[ "$WAIT_FOR_RELEASE" -eq 1 ]] && echo ' yes' || echo ' no')"
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
   printf '\nDry run only; no files, commits, branches, tags, or remotes were changed.\n'
   exit 0
 fi
 
-log "Updating Android version to $VERSION"
-python3 - "$MANIFEST" "$VERSION" "$NEXT_CODE" <<'PY'
-import re, sys
+log "Updating the product version to $VERSION (manifest + Cargo.toml + Cargo.lock)"
+python3 - "$MANIFEST" "$CARGO_MANIFEST" "$CARGO_LOCK" "$VERSION" "$NEXT_CODE" <<'PY'
+import re
+import sys
 from pathlib import Path
-path = Path(sys.argv[1])
-version = sys.argv[2]
-code = sys.argv[3]
-text = path.read_text(encoding='utf-8')
+
+manifest, cargo_manifest, cargo_lock = (Path(argument) for argument in sys.argv[1:4])
+version, code = sys.argv[4], sys.argv[5]
+
+# Android manifest: exactly one versionCode and one stable versionName.
+text = manifest.read_text(encoding='utf-8')
 text, count_code = re.subn(r'(android:versionCode=")[0-9]+(")', rf'\g<1>{code}\2', text, count=1)
 text, count_name = re.subn(r'(android:versionName=")[0-9]+\.[0-9]+\.[0-9]+(")', rf'\g<1>{version}\2', text, count=1)
 if count_code != 1 or count_name != 1:
     raise SystemExit('Expected exactly one versionCode and one stable versionName in AndroidManifest.xml')
-path.write_text(text, encoding='utf-8')
+manifest.write_text(text, encoding='utf-8')
+
+# Cargo package manifest: the single [package] version line.
+text = cargo_manifest.read_text(encoding='utf-8')
+text, count_cargo = re.subn(
+    r'(^version\s*=\s*")[0-9]+\.[0-9]+\.[0-9]+(")',
+    rf'\g<1>{version}\2', text, count=1, flags=re.MULTILINE,
+)
+if count_cargo != 1:
+    raise SystemExit('Expected exactly one package version line in Cargo.toml')
+cargo_manifest.write_text(text, encoding='utf-8')
+
+# Cargo.lock: only the waytouch-host package entry.
+text = cargo_lock.read_text(encoding='utf-8')
+lock_pattern = re.compile(
+    r'(\[\[package\]\]\s*name\s*=\s*"waytouch-host"\s*version\s*=\s*")[0-9]+\.[0-9]+\.[0-9]+(")'
+)
+text, count_lock = lock_pattern.subn(rf'\g<1>{version}\g<2>', text, count=1)
+if count_lock != 1:
+    raise SystemExit('Expected exactly one waytouch-host entry in Cargo.lock')
+cargo_lock.write_text(text, encoding='utf-8')
 PY
+
+VERSION_FILES=("$MANIFEST" "$CARGO_MANIFEST" "$CARGO_LOCK")
 
 if [[ "$SKIP_BUILD" -eq 0 ]]; then
   command -v make >/dev/null 2>&1 || {
-    git restore --worktree -- "$MANIFEST"
+    git restore --worktree -- "${VERSION_FILES[@]}"
     fail 'make is required for the local build. Install build tools or pass --skip-build.'
   }
   log 'Running complete local build and regression checks (make build)'
   if ! make build; then
-    git restore --worktree -- "$MANIFEST"
-    fail 'Local build failed. Android version change was reverted; no commit or tag was created.'
+    git restore --worktree -- "${VERSION_FILES[@]}"
+    fail 'Local build failed. Version changes were reverted; no commit or tag was created.'
   fi
 fi
 
 git diff --check || {
-  git restore --worktree -- "$MANIFEST"
+  git restore --worktree -- "${VERSION_FILES[@]}"
   fail 'git diff --check failed; version change was reverted.'
 }
-UNEXPECTED="$(git status --porcelain --untracked-files=normal | grep -Fv " $MANIFEST" || true)"
+version_file_filters=()
+for version_file in "${VERSION_FILES[@]}"; do
+  version_file_filters+=(-e " $version_file")
+done
+UNEXPECTED="$(git status --porcelain --untracked-files=normal | grep -Fv "${version_file_filters[@]}" || true)"
 if [[ -n "$UNEXPECTED" ]]; then
-  git restore --worktree -- "$MANIFEST"
-  fail "Build changed files other than $MANIFEST. Review these paths before releasing:\n$UNEXPECTED"
+  git restore --worktree -- "${VERSION_FILES[@]}"
+  fail "Build changed files other than the version files. Review these paths before releasing:\n$UNEXPECTED"
 fi
 
-git add -- "$MANIFEST"
+git add -- "${VERSION_FILES[@]}"
 if ! git commit -m "release: $TAG"; then
-  git restore --worktree --staged -- "$MANIFEST" || true
+  git restore --worktree --staged -- "${VERSION_FILES[@]}" || true
   fail 'Could not create the release commit. No tag was created.'
 fi
 COMMIT="$(git rev-parse HEAD)"
 if ! git tag -a "$TAG" -m "WayTouch $TAG"; then
   git reset --mixed HEAD^ >/dev/null 2>&1 || true
-  git restore --worktree -- "$MANIFEST" || true
+  git restore --worktree -- "${VERSION_FILES[@]}" || true
   fail "Could not create tag $TAG. Release commit was rolled back locally."
 fi
 
