@@ -1,20 +1,15 @@
 {
+  "schema_version": 1,
   "layout_revision": 1793879447633,
   "display": {
     "width": 1920,
-    "height": 1042,
+    "height": 1080,
     "rotation": 0
   },
   "devices": {
-    "keyboard": [
-      "/dev/input/by-path/platform-i8042-serio-0-event-kbd"
-    ],
-    "mouse": [
-      "/dev/input/by-id/usb-15ca_USB_Optical_Mouse-event-mouse"
-    ],
-    "suppress": [
-      "/dev/input/by-path/platform-AMDI0010:03-event-mouse"
-    ]
+    "keyboard": [],
+    "mouse": [],
+    "suppress": []
   },
   "movement": {
     "center": [
@@ -123,7 +118,7 @@
       "source": "key",
       "code": 42,
       "position": [
-        0.91499996,
+        0.91499995,
         0.13
       ]
     },
