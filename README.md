@@ -129,7 +129,7 @@ WayTouch's controller reads your keyboard and mouse through Linux evdev and crea
 One command from the repository (elevates through pkexec or sudo):
 
 ```bash
-./scripts/setup-input-permissions.sh
+bash scripts/setup-input-permissions.sh
 ```
 
 It installs `packaging/udev/99-waytouch-input.rules` to `/etc/udev/rules.d/` (exposes `/dev/uinput` as `root:input 0660`), adds your user to the `input` group and reloads the udev rules. **Log out and back in afterwards** so the group membership applies. The script also works standalone, without a repository checkout, for AppImage users.
@@ -137,7 +137,7 @@ It installs `packaging/udev/99-waytouch-input.rules` to `/etc/udev/rules.d/` (ex
 Verify that everything is ready:
 
 ```bash
-./scripts/doctor.sh --runtime
+bash scripts/doctor.sh --runtime
 ```
 
 The manual equivalent, for reference:
@@ -295,7 +295,7 @@ The Android connections use ADB forwarding and a per-start IPC token. The host s
 
 **`Permission denied` opening `/dev/input/...` or `/dev/uinput`**
 
-Complete the one-time [input permissions](#input-permissions-required-once) setup and log out and back in. `./scripts/doctor.sh --runtime` tells you exactly which piece is missing.
+Complete the one-time [input permissions](#input-permissions-required-once) setup and log out and back in. `bash scripts/doctor.sh --runtime` tells you exactly which piece is missing.
 
 **`/dev/uinput does not exist`**
 
