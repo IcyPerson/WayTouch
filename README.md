@@ -291,6 +291,18 @@ When the controller is running, selected keyboard and mouse devices are grabbed 
 
 The Android connections use ADB forwarding and a per-start IPC token. The host stores the token under `$XDG_STATE_HOME/waytouch/` (or `$HOME/.local/state/waytouch/`). Do not share this token or add it to Git.
 
+## Languages
+
+WayTouch ships in **English and Persian**. The desktop app and the Android editor follow your system locale automatically, and right-to-left languages such as Persian mirror the whole workspace layout. Controller and server states are translated for display only; the protocol is unchanged.
+
+To force a specific language for one session (for example while testing a translation):
+
+```bash
+WAYTOUCH_UI_LANG=fa ./scripts/waytouch-gui
+```
+
+Translators add or update a language by extracting the catalog with `pyside6-lupdate`, translating the `.ts` file (committed under `gui/i18n/`) and letting `make build` compile it with `pyside6-lrelease`. Android strings live in `values/strings.xml` and `values-fa/strings.xml` and must stay in key parity. See the Translations section in [CONTRIBUTING.md](CONTRIBUTING.md) for the full rules; `gui/test_i18n.py` fails the build on unfinished or drifted catalogs.
+
 ## Troubleshooting
 
 **`Permission denied` opening `/dev/input/...` or `/dev/uinput`**
