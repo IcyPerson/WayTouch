@@ -1,0 +1,372 @@
+package com.waytouch.editor
+
+import android.content.Context
+import android.graphics.Point
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.AlertDialog
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.content.ComponentCallbacks2
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.DashPathEffect
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.SystemClock
+import android.os.Looper
+import android.os.IBinder
+import android.provider.Settings
+import android.util.Log
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.view.View
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.Toast
+import android.widget.ArrayAdapter
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.Spinner
+import android.widget.TextView
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.Semaphore
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.TimeUnit
+import java.security.MessageDigest
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.round
+import kotlin.math.sqrt
+
+internal interface LayoutEditorCallbacks {
+    fun finishEditor(save: Boolean, layoutJson: String)
+    fun testEditorInGame()
+    fun populateDisplaySize(target: Point)
+}
+
+private const val TAG = "WayTouchLayoutEditor"
+
+internal class LayoutEditorView(private val hostContext: Context, private val callbacks: LayoutEditorCallbacks, private val layout: EditorLayout) : View(hostContext) {
+    init {
+        isClickable = true
+        isFocusable = true
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        contentDescription = context.getString(R.string.editor_content_description)
+        layoutDirection = View.LAYOUT_DIRECTION_RTL
+        systemUiVisibility = SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+            SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+            SYSTEM_UI_FLAG_LAYOUT_STABLE
+    }
+
+    private val density = resources.displayMetrics.density
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val snapGuidePathEffect = DashPathEffect(
+        floatArrayOf(dp(6f), dp(5f)), 0f
+    )
+    private val selectionRingPathEffect = DashPathEffect(
+        floatArrayOf(dp(5f), dp(4f)), 0f
+    )
+    private var preview = RectF()
+    private var basePreview = RectF()
+    private var mapViewport = RectF()
+    private var zoom = 1f
+    private var panX = 0f
+    private var panY = 0f
+    private var panning = false
+    private var lastPanX = 0f
+    private var lastPanY = 0f
+    private var twoFingerFocusX = 0f
+    private var twoFingerFocusY = 0f
+    private var twoFingerPanning = false
+    private val scaleDetector = ScaleGestureDetector(
+        hostContext,
+        object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                val next = (zoom * detector.scaleFactor).coerceIn(1f, 5f)
+                if (next != zoom) {
+                    zoom = next
+                    if (zoom <= 1f) {
+                        panX = 0f
+                        panY = 0f
+                    }
+                    rebuildPreview()
+                    selectedName = context.getString(R.string.status_zoom, String.format(java.util.Locale.US, "%.2f", zoom))
+                    invalidate()
+                }
+                return true
+            }
+        }
+    )
+    private var zoomInRect = RectF()
+    private var zoomOutRect = RectF()
+    private var zoomResetRect = RectF()
+    private var saveRect = RectF()
+    private var cancelRect = RectF()
+    private var undoRect = RectF()
+    private var redoRect = RectF()
+    private var testRect = RectF()
+    private var renameRect = RectF()
+    private var selectionPanelRect = RectF()
+    private var selectionBindingRect = RectF()
+    private var selectionRenameRect = RectF()
+    private var selectionRemoveRect = RectF()
+    private var nudgeStepRect = RectF()
+    private val nudgeSteps = floatArrayOf(0.001f, 0.005f, 0.01f, 0.05f)
+    private val nudgeStepLabels = arrayOf(
+        context.getString(R.string.nudge_step_0_1),
+        context.getString(R.string.nudge_step_0_5),
+        context.getString(R.string.nudge_step_1),
+        context.getString(R.string.nudge_step_5)
+    )
+    private var nudgeStepIndex = 0
+    private val originalLayoutJson = layout.toJson()
+    private val undoHistory = mutableListOf<String>()
+    private val redoHistory = mutableListOf<String>()
+    private var addKeyRect = RectF()
+    private var addMouseRect = RectF()
+    private var editRect = RectF()
+    private var removeRect = RectF()
+    private var moveRect = RectF()
+    private var gridRect = RectF()
+    private var nudgeUpRect = RectF()
+    private var nudgeDownRect = RectF()
+    private var nudgeLeftRect = RectF()
+    private var nudgeRightRect = RectF()
+    private var gridEnabled = true
+    private var pickerCloseRect = RectF()
+    private val pickerRects = mutableListOf<RectF>()
+    private var pickerOptions = emptyList<TriggerOption>()
+    private var pickerPage = 0
+    private val pickerPageSize: Int get() = if (width < dp(520f)) 15 else 20
+    private var pickerPreviousRect = RectF()
+    private var pickerNextRect = RectF()
+    private var pickerSearchRect = RectF()
+    private var pickerAllOptions = emptyList<TriggerOption>()
+    private var movementKeysRect = RectF()
+    private var triggerPickerOpen = false
+    // Set by the editor service while a save request is in flight: the layout
+    // snapshot has already been taken, so any further mutation would be lost
+    // when the overlay closes, and a drag during serialization used to risk
+    // ConcurrentModificationException. Touches are consumed but ignored.
+    var inputFrozen: Boolean = false
+        set(value) {
+            field = value
+            if (value) {
+                dragging = false
+                panning = false
+            }
+        }
+    private var selected = Int.MIN_VALUE
+    private var selectedName = "WASD"
+    private var dragging = false
+    private var dragHapticSent = false
+    private var wasSnapped = false
+    private var snapGuideX: Float? = null
+    private var snapGuideY: Float? = null
+    private val displaySizeCache = Point()
+    private val viewLocationOnScreen = IntArray(2)
+    private var lastCoordinateSpaceLog: String? = null
+    private var cachedDisplayWidth = 0
+    private var cachedDisplayHeight = 0
+
+    private val keyOptions = buildList {
+        addAll(listOf(
+        TriggerOption("A", "key", 30), TriggerOption("B", "key", 48),
+        TriggerOption("C", "key", 46), TriggerOption("D", "key", 32),
+        TriggerOption("E", "key", 18), TriggerOption("F", "key", 33),
+        TriggerOption("G", "key", 34), TriggerOption("H", "key", 35),
+        TriggerOption("I", "key", 23), TriggerOption("J", "key", 36),
+        TriggerOption("K", "key", 37), TriggerOption("L", "key", 38),
+        TriggerOption("M", "key", 50), TriggerOption("N", "key", 49),
+        TriggerOption("O", "key", 24), TriggerOption("P", "key", 25),
+        TriggerOption("Q", "key", 16), TriggerOption("R", "key", 19),
+        TriggerOption("S", "key", 31), TriggerOption("T", "key", 20),
+        TriggerOption("U", "key", 22), TriggerOption("V", "key", 47),
+        TriggerOption("W", "key", 17), TriggerOption("X", "key", 45),
+        TriggerOption("Y", "key", 21), TriggerOption("Z", "key", 44),
+        TriggerOption("0", "key", 11), TriggerOption("1", "key", 2),
+        TriggerOption("2", "key", 3), TriggerOption("3", "key", 4),
+        TriggerOption("4", "key", 5), TriggerOption("5", "key", 6),
+        TriggerOption("6", "key", 7), TriggerOption("7", "key", 8),
+        TriggerOption("8", "key", 9), TriggerOption("9", "key", 10),
+        TriggerOption("F4", "key", 62),
+        TriggerOption("F5", "key", 63), TriggerOption("F6", "key", 64),
+        TriggerOption("F7", "key", 65), TriggerOption("F8", "key", 66),
+        TriggerOption("F9", "key", 67), TriggerOption("F10", "key", 68),
+        TriggerOption("F11", "key", 87), TriggerOption("F12", "key", 88),
+        TriggerOption("SPACE", "key", 57), TriggerOption("ENTER", "key", 28),
+        TriggerOption("BACKSPACE", "key", 14), TriggerOption("TAB", "key", 15),
+        TriggerOption("ESC", "key", 1), TriggerOption("SHIFT", "key", 42),
+        TriggerOption("CTRL", "key", 29), TriggerOption("ALT", "key", 56),
+        TriggerOption("CAPS", "key", 58), TriggerOption("HOME", "key", 102),
+        TriggerOption("END", "key", 107), TriggerOption("PGUP", "key", 104),
+        TriggerOption("PGDN", "key", 109), TriggerOption("INS", "key", 110),
+            TriggerOption("DEL", "key", 111)
+        ))
+        val knownCodes = map { it.code }.toSet()
+    // Keep common keys human-readable, but expose every other Linux EV_KEY
+    // code too so the number of configurable actions is not tied to this list.
+        for (code in 1..767) {
+            if (code !in knownCodes && code !in 272..287) {
+                add(TriggerOption("KEY_$code", "key", code))
+            }
+        }
+    }
+    private val mouseOptions = (272..287).map { code ->
+        val label = when (code) {
+            272 -> "LMB"
+            273 -> "RMB"
+            274 -> "MMB"
+            275 -> "SIDE"
+            276 -> "EXTRA"
+            else -> "BTN_${code - 271}"
+        }
+        TriggerOption(label, "mouse", code)
+    }
+
+    private fun dp(value: Float) = value * density
+
+    private fun pushUndo() {
+        val snapshot = layout.toJson()
+        if (undoHistory.lastOrNull() == snapshot) return
+        undoHistory.add(snapshot)
+        if (undoHistory.size > 50) undoHistory.removeAt(0)
+        redoHistory.clear()
+    }
+
+    private fun restoreLayoutSnapshot(snapshot: String, label: String) {
+        val restored = EditorLayout.fromJson(snapshot)
+        layout.centerX = restored.centerX
+        layout.centerY = restored.centerY
+        layout.radius = restored.radius
+        layout.upKey = restored.upKey
+        layout.leftKey = restored.leftKey
+        layout.downKey = restored.downKey
+        layout.rightKey = restored.rightKey
+        layout.buttons.clear()
+        layout.buttons.addAll(restored.buttons)
+        selected = Int.MIN_VALUE
+        selectedName = label
+        snapGuideX = null
+        snapGuideY = null
+        invalidate()
+    }
+
+    private fun undoLastChange() {
+        if (undoHistory.isEmpty()) {
+            Toast.makeText(hostContext.applicationContext, context.getString(R.string.toast_nothing_to_undo), Toast.LENGTH_SHORT).show()
+            return
+        }
+        redoHistory.add(layout.toJson())
+        val snapshot = undoHistory.removeAt(undoHistory.lastIndex)
+        restoreLayoutSnapshot(snapshot, context.getString(R.string.toolbar_undo))
+    }
+
+    private fun redoLastChange() {
+        if (redoHistory.isEmpty()) {
+            Toast.makeText(hostContext.applicationContext, context.getString(R.string.toast_nothing_to_redo), Toast.LENGTH_SHORT).show()
+            return
+        }
+        undoHistory.add(layout.toJson())
+        if (undoHistory.size > 50) undoHistory.removeAt(0)
+        val snapshot = redoHistory.removeAt(redoHistory.lastIndex)
+        restoreLayoutSnapshot(snapshot, context.getString(R.string.toolbar_redo))
+    }
+
+    private fun confirmCancel() {
+        if (layout.toJson() == originalLayoutJson) {
+            callbacks.finishEditor(false, layout.toJson())
+            return
+        }
+        val dialog = AlertDialog.Builder(hostContext)
+            .setTitle(context.getString(R.string.dialog_unsaved_title))
+            .setMessage(context.getString(R.string.dialog_unsaved_message))
+            .setNegativeButton(context.getString(R.string.dialog_unsaved_keep_editing), null)
+            .setPositiveButton(context.getString(R.string.dialog_unsaved_discard)) { _, _ ->
+                callbacks.finishEditor(false, layout.toJson())
+            }
+            .create()
+        dialog.setCanceledOnTouchOutside(true)
+        dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+        dialog.show()
+    }
+
+    private fun renameSelectedControl() {
+        if (selected !in layout.buttons.indices) {
+            Toast.makeText(hostContext.applicationContext, context.getString(R.string.toast_select_button_first), Toast.LENGTH_SHORT).show()
+            return
+        }
+        val button = layout.buttons[selected]
+        val editor = android.widget.EditText(hostContext).apply {
+            setSingleLine(true)
+            setText(button.name)
+            selectAll()
+            hint = context.getString(R.string.control_name)
+        }
+        AlertDialog.Builder(hostContext)
+            .setTitle(context.getString(R.string.control_name))
+            .setView(editor)
+            .setNegativeButton(context.getString(R.string.dialog_dismiss), null)
+            .setPositiveButton(context.getString(R.string.dialog_apply)) { _, _ ->
+                val name = editor.text.toString().trim()
+                val duplicate = layout.buttons.any { it !== button && it.name.equals(name, ignoreCase = true) }
+                if (name.isBlank() || name.codePointCount(0, name.length) > 40 || duplicate) {
+                    Toast.makeText(
+                        hostContext.applicationContext,
+                        context.getString(R.string.toast_invalid_name),
+                        Toast.LENGTH_LONG
+                    ).show()
+                } else if (name != button.name) {
+                    pushUndo()
+                    button.name = name
+                    selectedName = name
+                    invalidate()
+                }
+            }
+            .create()
+            .also {
+                it.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+                it.show()
+            }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        @Suppress("DEPRECATION")
+        callbacks.populateDisplaySize(displaySizeCache)
+        cachedDisplayWidth = displaySizeCache.x.takeIf { it > 0 }
+            ?: resources.displayMetrics.widthPixels
+        cachedDisplayHeight = displaySizeCache.y.takeIf { it > 0 }
+            ?: resources.displayMetrics.heightPixels
+        clampPan()
+        Log.i(
+            TAG,
+            "Fullscreen editor size=" + w + "x" + h +
+                " physical=" + cachedDisplayWidth + "x" + cachedDisplayHeight +
+                " density=" + density
+        )
+    }
