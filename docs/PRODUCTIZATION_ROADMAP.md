@@ -30,6 +30,8 @@ The supported deployment target remains Linux x86_64 + Waydroid. Compatibility w
 - [x] Clearing recycled scroll axes on non-scroll mouse events.
 - [x] Mouse-stream heartbeat and bounded wire-axis values.
 - [x] Regression checks for the new onboarding and transport contracts.
+- [x] MIT license, dependency notices (NOTICE.md), security policy (SECURITY.md) and structured issue templates.
+- [x] Full Persian localization of the desktop app (250-message catalog, automatic locale detection, right-to-left layout mirroring) and a fully resource-based Android editor with enforced en/fa key parity.
 
 ## Release gates — not yet complete
 
@@ -64,7 +66,6 @@ The supported deployment target remains Linux x86_64 + Waydroid. Compatibility w
 
 ### 4. UX and accessibility
 
-- [ ] Extract the remaining hard-coded Android editor strings into localized resources.
 - [ ] Replace the Canvas editor's single accessibility node with actionable semantic elements for each control.
 - [ ] Add onboarding that explains evdev capture, F1/F2 and emergency release before the first session.
 - [ ] Add profile backup, restore, duplicate, rename and reset workflows.
@@ -77,15 +78,12 @@ The supported deployment target remains Linux x86_64 + Waydroid. Compatibility w
 - [ ] Add exportable host + Android diagnostic bundles with explicit user review before sharing.
 - [ ] Redact session tokens, device paths, usernames and game-specific profile data by default.
 - [ ] Document log locations, troubleshooting steps and recovery commands.
-- [ ] Publish a vulnerability-reporting process and a supported-version policy.
 - [ ] Add privacy documentation before introducing any network service, crash upload or telemetry.
 
 **Exit criterion:** support can diagnose common failures from a user-approved report without asking for secrets or unrestricted system logs.
 
 ### 6. Legal and release management
 
-- [ ] Choose and publish a project license. The repository currently has no LICENSE file; distribution terms must not be guessed.
-- [ ] Audit third-party dependencies and include notices where required.
 - [ ] Define semantic versioning, changelog policy and release branches.
 - [ ] Build a tag-triggered release pipeline that signs artifacts only from protected release workflows.
 - [ ] Publish signed artifacts, checksums, release notes and rollback instructions.
@@ -95,6 +93,6 @@ The supported deployment target remains Linux x86_64 + Waydroid. Compatibility w
 
 ## Current milestone
 
-The current engineering milestone is Android onboarding, diagnostics and input-transport hardening. These changes are intended to improve startup clarity, supportability and idle connection recovery while keeping the existing wire protocol and profile schema compatible.
+The current engineering milestone closes the productization review gaps: portable profiles and device discovery, one-time input-permission setup, unified versioning, full English/Persian localization of the desktop app and Android editor, and the legal and support infrastructure (MIT license, SECURITY.md, NOTICE.md, structured issue templates). Every step keeps the existing wire protocol and profile schema compatible.
 
-The milestone is not a declaration of commercial readiness. Runtime validation on Waydroid hardware, a supported device matrix, release signing, licensing and an installation/update strategy remain explicit release blockers.
+The milestone is not a declaration of commercial readiness. Runtime validation on Waydroid hardware, a supported device matrix, a persistent release signing key, and an installation/update strategy remain explicit release blockers; licensing and dependency notices are no longer among them.
