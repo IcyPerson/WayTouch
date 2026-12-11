@@ -94,9 +94,9 @@ class EditorService : Service(), LayoutEditorCallbacks {
         startCursorServer()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             notificationManager?.createNotificationChannel(NotificationChannel(
-                CHANNEL_ID, "WayTouch controls", NotificationManager.IMPORTANCE_LOW
+                CHANNEL_ID, getString(R.string.notification_channel_name), NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Quick access to WayTouch touch-layout editing"
+                description = getString(R.string.notification_channel_description)
                 setShowBadge(false)
             })
         }
@@ -451,7 +451,7 @@ class EditorService : Service(), LayoutEditorCallbacks {
                     layoutInDisplayCutoutMode =
                         WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
                 }
-                title = "WayTouch Cursor"
+                title = getString(R.string.cursor_window_title)
             }
 
             try {
@@ -544,19 +544,19 @@ class EditorService : Service(), LayoutEditorCallbacks {
         }
         return builder
             .setSmallIcon(R.drawable.ic_waytouch_notification)
-            .setContentTitle("WayTouch · تنظیم کنترل‌ها")
-            .setContentText(if (overlayAttached) "پنل ویرایش باز است" else "ویرایش چیدمان بازی")
+            .setContentTitle(getString(R.string.notification_title))
+            .setContentText(if (overlayAttached) getString(R.string.notification_editor_open) else getString(R.string.notification_editor_closed))
             .setContentIntent(content)
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_SERVICE)
             .addAction(Notification.Action.Builder(
-                android.R.drawable.ic_menu_edit, "باز کردن پنل", servicePending(ACTION_OPEN, 1)
+                android.R.drawable.ic_menu_edit, getString(R.string.notification_action_open), servicePending(ACTION_OPEN, 1)
             ).build())
             .addAction(Notification.Action.Builder(
-                android.R.drawable.ic_menu_close_clear_cancel, "بستن پنل", servicePending(ACTION_CLOSE, 2)
+                android.R.drawable.ic_menu_close_clear_cancel, getString(R.string.notification_action_close), servicePending(ACTION_CLOSE, 2)
             ).build())
             .addAction(Notification.Action.Builder(
-                android.R.drawable.ic_menu_close_clear_cancel, "خاموش کردن", servicePending(ACTION_STOP, 3)
+                android.R.drawable.ic_menu_close_clear_cancel, getString(R.string.notification_action_stop), servicePending(ACTION_STOP, 3)
             ).build())
             .build()
     }
@@ -575,7 +575,7 @@ class EditorService : Service(), LayoutEditorCallbacks {
                 " viewAttached=" + (editorView?.isAttachedToWindow == true)
         )
         if (!Settings.canDrawOverlays(this)) {
-            Toast.makeText(applicationContext, "اجازهٔ نمایش روی برنامه‌ها فعال نیست.", Toast.LENGTH_LONG).show()
+            Toast.makeText(applicationContext, getString(R.string.toast_overlay_permission_missing), Toast.LENGTH_LONG).show()
             startActivity(Intent(this, MainActivity::class.java).addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             ))
@@ -602,7 +602,7 @@ class EditorService : Service(), LayoutEditorCallbacks {
                 if (loaded == null) {
                     Toast.makeText(
                         applicationContext,
-                        "سرور چیدمان در دسترس نیست یا پروفایل هنوز همگام نشده است؛ ابتدا WayTouch را در لینوکس راه‌اندازی کنید.",
+                        getString(R.string.toast_layout_unavailable),
                         Toast.LENGTH_LONG
                     ).show()
                     refreshNotification()
@@ -631,7 +631,7 @@ class EditorService : Service(), LayoutEditorCallbacks {
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
-            title = "WayTouch Fullscreen Layout Editor"
+            title = getString(R.string.editor_window_title)
         }
 
     private fun attachEditor(loaded: LoadedLayout) {
@@ -653,7 +653,7 @@ class EditorService : Service(), LayoutEditorCallbacks {
             refreshNotification()
         } catch (failure: Exception) {
             Log.e(TAG, "Overlay attach failed", failure)
-            Toast.makeText(applicationContext, "نمایش پنل ممکن نشد: " + failure.message, Toast.LENGTH_LONG).show()
+            Toast.makeText(applicationContext, getString(R.string.toast_editor_show_failed, failure.message), Toast.LENGTH_LONG).show()
             refreshNotification()
         }
     }
@@ -666,7 +666,7 @@ class EditorService : Service(), LayoutEditorCallbacks {
             wm.removeView(view)
         } catch (failure: Exception) {
             Log.e(TAG, "Could not temporarily hide editor for game test", failure)
-            Toast.makeText(applicationContext, "پنهان‌کردن ویرایشگر ممکن نشد.", Toast.LENGTH_LONG).show()
+            Toast.makeText(applicationContext, getString(R.string.toast_editor_hide_failed), Toast.LENGTH_LONG).show()
             return
         }
 
@@ -674,7 +674,7 @@ class EditorService : Service(), LayoutEditorCallbacks {
         testingGame = true
         Toast.makeText(
             applicationContext,
-            "حالت آزمایش فعال شد؛ پس از ۵ ثانیه ویرایشگر باز می‌شود.",
+            getString(R.string.toast_game_test_started),
             Toast.LENGTH_LONG
         ).show()
 
@@ -686,14 +686,14 @@ class EditorService : Service(), LayoutEditorCallbacks {
                 wm.addView(view, createEditorLayoutParams())
                 overlayAttached = true
                 refreshNotification()
-                Toast.makeText(applicationContext, "ویرایشگر دوباره باز شد.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(applicationContext, getString(R.string.toast_editor_reopened), Toast.LENGTH_SHORT).show()
             } catch (failure: Exception) {
                 overlayAttached = false
                 editorView = null
                 Log.e(TAG, "Could not restore editor after game test", failure)
                 Toast.makeText(
                     applicationContext,
-                    "بازگرداندن ویرایشگر ناموفق بود: " + failure.message,
+                    getString(R.string.toast_editor_restore_failed, failure.message),
                     Toast.LENGTH_LONG
                 ).show()
                 refreshNotification()
@@ -798,13 +798,13 @@ class EditorService : Service(), LayoutEditorCallbacks {
                 if (savedRevision == null) {
                     Toast.makeText(
                         applicationContext,
-                        "ذخیره انجام نشد؛ ممکن است چیدمان در سمت لینوکس تغییر کرده باشد. پنل را دوباره باز کنید.",
+                        getString(R.string.toast_layout_save_conflict),
                         Toast.LENGTH_LONG
                     ).show()
                     return@post
                 }
                 layoutRevision = savedRevision
-                Toast.makeText(applicationContext, "چیدمان ذخیره و زنده اعمال شد.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(applicationContext, getString(R.string.toast_layout_saved), Toast.LENGTH_SHORT).show()
                 hideEditor()
             }
         }, "waytouch-layout-save").start()

@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import (
-    QObject, Property, QProcess, QThread, QTimer, Signal, Slot
+    QObject, Property, QProcess, QLocale, QTranslator, Qt, QThread, QTimer, Signal, Slot
 )
 
 ROOT = Path(os.environ.get("WAYTOUCH_ROOT", Path(__file__).resolve().parents[1])).expanduser().resolve()
@@ -31,8 +31,40 @@ HOST = ROOT / "rust-host" / "target" / "release" / "waytouch-host"
 PROFILE_DIR = Path(os.environ.get("WAYTOUCH_PROFILE_DIR", ROOT / "profiles")).expanduser().resolve()
 SERVER_SCRIPT = ROOT / "scripts" / "start-server.sh"
 BUILD_SCRIPT = ROOT / "scripts" / "build.sh"
+I18N_DIR = ROOT / "gui" / "i18n"
 REMOTE_LOG = "/data/local/tmp/waytouch.log"
 MAX_LOG_LINES = 700
+
+# Set when a right-to-left translation catalog is installed; read by the
+# QML workspace through the uiRightToLeft property to mirror the layout.
+_UI_LAYOUT_RTL = False
+
+
+def ui_languages() -> list[str]:
+    """Preferred UI languages, honoring the WAYTOUCH_UI_LANG override."""
+    override = os.environ.get("WAYTOUCH_UI_LANG", "").strip()
+    if override:
+        return [override]
+    return QLocale.system().uiLanguages()
+
+
+def install_ui_translator(app: QGuiApplication) -> str:
+    """Install the best matching WayTouch translation catalog on ``app``.
+
+    Catalogs live in ``gui/i18n`` as ``waytouch_<language>.qm`` files. The
+    source language is English, so ``en*`` entries need no catalog. Returns
+    the installed language code, or an empty string when none matched.
+    """
+    global _UI_LAYOUT_RTL
+    for lang in ui_languages():
+        if not lang or lang.lower().startswith("en"):
+            continue
+        translator = QTranslator(app)
+        if translator.load(f"waytouch_{lang}", str(I18N_DIR)):
+            app.installTranslator(translator)
+            _UI_LAYOUT_RTL = QLocale(lang).textDirection() == Qt.RightToLeft
+            return lang
+    return ""
 
 
 def _ipc_token_file() -> Path:
@@ -111,7 +143,7 @@ class _PreflightWorker(QThread):
         try:
             okay, details = self._backend._preflight(self._profile)
         except Exception as exc:  # Keep worker failures visible to the UI.
-            okay, details = False, f"Preflight failed unexpectedly: {exc}"
+            okay, details = False, self.tr("Preflight failed unexpectedly: {}").format(exc)
         self.resultReady.emit(okay, details)
 
 
@@ -151,11 +183,11 @@ class _StatusProbeWorker(QThread):
                     connection.sendall(b"PING\n")
                     with connection.makefile("r", encoding="ascii") as reader:
                         if reader.readline().strip() != "PONG":
-                            raise ConnectionError("Android cursor channel did not answer PING")
+                            raise ConnectionError("Android cursor channel did not answer PONG")
         except OSError as exc:
             self.resultReady.emit(
                 "TCP CHANNEL OFFLINE", False,
-                f"Android IPC authentication/forward check failed: {exc}",
+                self.tr("Android IPC authentication/forward check failed: {}").format(exc),
             )
             return
 
@@ -163,12 +195,12 @@ class _StatusProbeWorker(QThread):
         if layout_state is None:
             self.resultReady.emit(
                 "LAYOUT CHANNEL OFFLINE", False,
-                "WTCH v2 is ready, but revisioned layout channel 27184 is unavailable.",
+                self.tr("WTCH v2 is ready, but revisioned layout channel 27184 is unavailable."),
             )
             return
         self.resultReady.emit(
             "ANDROID READY", True,
-            f"ADB + WTCH v2 + layout sync are ready (revision {layout_state['revision']}).",
+            self.tr("ADB + WTCH v2 + layout sync are ready (revision {}).").format(layout_state["revision"]),
         )
 
 
@@ -208,10 +240,10 @@ class WayTouchBackend(QObject):
         self._controller_line_buffer = ""
         self._server_state = "Checking"
         self._server_ready = False
-        self._device_summary = "Input devices have not been scanned."
+        self._device_summary = self.tr("Input devices have not been scanned.")
         self._log_text = ""
-        self._status_message = "Ready."
-        self._latency_summary = "Latency: waiting for controller statistics."
+        self._status_message = self.tr("Ready.")
+        self._latency_summary = self.tr("Latency: waiting for controller statistics.")
         self._quit_after_stop = False
         self._scan_process: QProcess | None = None
         self._discovery_process: QProcess | None = None
@@ -284,6 +316,11 @@ class WayTouchBackend(QObject):
     @Property(str, notify=profileChanged)
     def profilePath(self) -> str:
         return str(self._profile_path)
+
+    @Property(bool, constant=True)
+    def uiRightToLeft(self) -> bool:
+        """True when the active UI language is right-to-left (for example Persian)."""
+        return _UI_LAYOUT_RTL
 
     def _set_status(self, message: str) -> None:
         if message != self._status_message:
@@ -405,10 +442,10 @@ class WayTouchBackend(QObject):
     @Slot(str, result=bool)
     def loadProfile(self, value: str) -> bool:
         if self._controller is not None or self._preflight_running:
-            self._set_status("Stop controller before switching profiles.")
+            self._set_status(self.tr("Stop controller before switching profiles."))
             return False
         if self._dirty:
-            self._set_status("Save current changes before switching profiles.")
+            self._set_status(self.tr("Save current changes before switching profiles."))
             return False
         try:
             path = self._resolve_profile_path(value)
@@ -418,7 +455,7 @@ class WayTouchBackend(QObject):
             self._ensure_profile_defaults(data)
             data.setdefault("layout_revision", 0)
         except (OSError, json.JSONDecodeError, ValueError, AttributeError, TypeError) as exc:
-            self._set_status(f"Profile load failed: {exc}")
+            self._set_status(self.tr("Profile load failed: {}").format(exc))
             self._append_log(f"PROFILE LOAD ERROR: {exc}")
             return False
 
@@ -430,7 +467,7 @@ class WayTouchBackend(QObject):
         self._layout_dirty = False
         self.profileChanged.emit()
         self._refresh_profile_files()
-        self._set_status(f"Loaded {path.name}. Validate before starting control.")
+        self._set_status(self.tr("Loaded {}. Validate before starting control.").format(path.name))
         self._append_log(f"Loaded profile: {path}")
         return True
 
@@ -441,7 +478,7 @@ class WayTouchBackend(QObject):
     @Slot(str, "QVariant")
     def setValue(self, path: str, value: Any) -> None:
         if self._controller is not None or self._preflight_running:
-            self._set_status("Stop the controller before editing profile values.")
+            self._set_status(self.tr("Stop the controller before editing profile values."))
             return
         try:
             _set_nested(self._profile, path, value)
@@ -450,12 +487,12 @@ class WayTouchBackend(QObject):
             self._set_dirty(True)
             self.profileChanged.emit()
         except (KeyError, IndexError, TypeError, ValueError) as exc:
-            self._set_status(f"Setting update failed ({path}): {exc}")
+            self._set_status(self.tr("Setting update failed ({}): {}").format(path, exc))
 
     @Slot(int, str, "QVariant")
     def updateAction(self, index: int, key: str, value: Any) -> None:
         if self._controller is not None or self._preflight_running:
-            self._set_status("Stop the controller before editing action bindings.")
+            self._set_status(self.tr("Stop the controller before editing action bindings."))
             return
         buttons = self._profile.get("buttons", [])
         if not isinstance(buttons, list) or not (0 <= index < len(buttons)):
@@ -474,7 +511,7 @@ class WayTouchBackend(QObject):
                 i != index and str(button.get("name", "")).strip() == name
                 for i, button in enumerate(buttons)
             ):
-                self._set_status("Action names must be non-empty, unique and at most 40 characters.")
+                self._set_status(self.tr("Action names must be non-empty, unique and at most 40 characters."))
                 self.profileChanged.emit()
                 return
             buttons[index]["name"] = name
@@ -482,7 +519,7 @@ class WayTouchBackend(QObject):
             try:
                 code = int(value)
             except (TypeError, ValueError, OverflowError):
-                self._set_status("Input code must be an integer.")
+                self._set_status(self.tr("Input code must be an integer."))
                 return
             source = buttons[index].get("source")
             valid_range = 272 <= code <= 287 if source == "mouse" else 0 <= code <= 767
@@ -494,8 +531,8 @@ class WayTouchBackend(QObject):
             reserved = source == "key" and (code in reserved_keys or code in movement_codes)
             if not valid_range or duplicate or reserved:
                 reason = (
-                    "F1/F2/F3, Ctrl/Alt/Esc and movement keys are reserved."
-                    if reserved else "This input code is invalid or already assigned."
+                    self.tr("F1/F2/F3, Ctrl/Alt/Esc and movement keys are reserved.")
+                    if reserved else self.tr("This input code is invalid or already assigned.")
                 )
                 self._set_status(reason)
                 self.profileChanged.emit()
@@ -503,7 +540,7 @@ class WayTouchBackend(QObject):
             buttons[index]["code"] = code
         elif key == "source":
             if value not in {"key", "mouse"}:
-                self._set_status("Input source must be key or mouse.")
+                self._set_status(self.tr("Input source must be key or mouse."))
                 return
             used = {
                 int(button.get("code", -1))
@@ -538,7 +575,7 @@ class WayTouchBackend(QObject):
                     None,
                 )
                 if replacement is None:
-                    self._set_status(f"No unused {value} trigger is available.")
+                    self._set_status(self.tr("No unused {} trigger is available.").format(self.tr(value) if value in ("key", "mouse") else value))
                     return
                 buttons[index]["code"] = replacement
             buttons[index]["source"] = value
@@ -548,7 +585,7 @@ class WayTouchBackend(QObject):
                 or any(not isinstance(part, (int, float)) or not math.isfinite(float(part))
                        or not 0.0 <= float(part) <= 1.0 for part in value)
             ):
-                self._set_status("Action positions must be two finite normalized coordinates.")
+                self._set_status(self.tr("Action positions must be two finite normalized coordinates."))
                 return
             buttons[index][key] = [float(value[0]), float(value[1])]
         if key in {"name", "source", "code", "position"}:
@@ -559,7 +596,7 @@ class WayTouchBackend(QObject):
     @Slot()
     def addAction(self) -> None:
         if self._controller is not None or self._preflight_running:
-            self._set_status("Stop the controller before adding action bindings.")
+            self._set_status(self.tr("Stop the controller before adding action bindings."))
             return
         buttons = self._profile.setdefault("buttons", [])
         mouse_codes = {
@@ -586,7 +623,7 @@ class WayTouchBackend(QObject):
             code = next((item for item in candidates if item not in key_codes and item not in reserved and item not in reserved_keys), None)
             source = "key"
         if code is None:
-            self._set_status("No unused keyboard or mouse trigger is available.")
+            self._set_status(self.tr("No unused keyboard or mouse trigger is available."))
             return
         used_names = {str(button.get("name", "")) for button in buttons}
         suffix = 1
@@ -605,7 +642,7 @@ class WayTouchBackend(QObject):
     @Slot(int, result=bool)
     def setMovementPreset(self, preset_index: int) -> bool:
         if self._controller is not None or self._preflight_running:
-            self._set_status("Stop the controller before changing movement keys.")
+            self._set_status(self.tr("Stop the controller before changing movement keys."))
             return False
         presets = (
             {"up": 17, "left": 30, "down": 31, "right": 32},
@@ -622,19 +659,19 @@ class WayTouchBackend(QObject):
             if item.get("source") == "key"
         }
         if selected_codes & action_codes:
-            self._set_status("Movement preset conflicts with an action key. Rebind that action first.")
+            self._set_status(self.tr("Movement preset conflicts with an action key. Rebind that action first."))
             return False
         self._profile.setdefault("movement", {})["keys"] = dict(selected)
         self._set_dirty(True)
         self._layout_dirty = True
         self.profileChanged.emit()
-        self._set_status(("WASD", "Arrow keys", "Numpad")[preset_index] + " movement preset selected.")
+        self._set_status(self.tr("{} movement preset selected.").format(self.tr(("WASD", "Arrow keys", "Numpad")[preset_index])))
         return True
 
     @Slot(str, result=bool)
     def setLookPreset(self, preset: str) -> bool:
         if self._controller is not None or self._preflight_running:
-            self._set_status("Stop the controller before changing camera response presets.")
+            self._set_status(self.tr("Stop the controller before changing camera response presets."))
             return False
         presets = {
             "fps": {
@@ -652,21 +689,21 @@ class WayTouchBackend(QObject):
         }
         selected = presets.get(preset.lower())
         if selected is None:
-            self._set_status("Unknown camera response preset.")
+            self._set_status(self.tr("Unknown camera response preset."))
             return False
         self._profile.setdefault("mouse", {}).setdefault("look", {}).update(selected)
         self._set_dirty(True)
         self.profileChanged.emit()
         self._set_status(
-            f"{preset.upper()} camera response selected "
-            f"(rate cap {selected['rate_cap_hz']} Hz). Save the profile to keep it."
+            self.tr("{} camera response selected (rate cap {} Hz). Save the profile to keep it.")
+            .format(preset.upper(), selected["rate_cap_hz"])
         )
         return True
 
     @Slot(str, result=bool)
     def setMousePreset(self, preset: str) -> bool:
         if self._controller is not None or self._preflight_running:
-            self._set_status("Stop the controller before changing mouse presets.")
+            self._set_status(self.tr("Stop the controller before changing mouse presets."))
             return False
         mouse = self._profile.setdefault("mouse", {})
         look = mouse.setdefault("look", {})
@@ -682,7 +719,7 @@ class WayTouchBackend(QObject):
                 "edge_recenter": True,
             })
             look.setdefault("acceleration", {})["enabled"] = False
-            self._set_status("F1 captures or releases the mouse; F2 locks or unlocks camera Aim while captured. Mouse-button mappings stay enabled; F3 has no controller action.")
+            self._set_status(self.tr("F1 captures or releases the mouse; F2 locks or unlocks camera Aim while captured. Mouse-button mappings stay enabled; F3 has no controller action."))
         elif preset == "native_relative":
             mouse["enabled"] = True
             mouse.setdefault("cursor", {})["enabled"] = True
@@ -691,9 +728,9 @@ class WayTouchBackend(QObject):
                 "enabled": True,
                 "mode": "relative_mouse",
             })
-            self._set_status("Native relative preset selected. Use only with games that capture relative mouse input.")
+            self._set_status(self.tr("Native relative preset selected. Use only with games that capture relative mouse input."))
         else:
-            self._set_status("Unknown mouse preset.")
+            self._set_status(self.tr("Unknown mouse preset."))
             return False
         self._set_dirty(True)
         self.profileChanged.emit()
@@ -702,7 +739,7 @@ class WayTouchBackend(QObject):
     @Slot(int)
     def removeAction(self, index: int) -> None:
         if self._controller is not None or self._preflight_running:
-            self._set_status("Stop the controller before removing action bindings.")
+            self._set_status(self.tr("Stop the controller before removing action bindings."))
             return
         buttons = self._profile.get("buttons", [])
         if isinstance(buttons, list) and 0 <= index < len(buttons):
@@ -714,7 +751,7 @@ class WayTouchBackend(QObject):
     @Slot(str, str)
     def setDeviceList(self, role: str, text: str) -> None:
         if self._controller is not None or self._preflight_running:
-            self._set_status("Stop the controller before changing captured devices.")
+            self._set_status(self.tr("Stop the controller before changing captured devices."))
             return
         if role not in {"keyboard", "mouse", "suppress"}:
             return
@@ -869,11 +906,11 @@ class WayTouchBackend(QObject):
 
     def _save_to(self, target: Path) -> bool:
         if self._controller is not None or self._preflight_running:
-            self._set_status("Stop controller before editing or saving a profile.")
+            self._set_status(self.tr("Stop controller before editing or saving a profile."))
             return False
         target = target.expanduser().resolve()
         if not target.parent.is_dir():
-            self._set_status(f"Profile directory does not exist: {target.parent}")
+            self._set_status(self.tr("Profile directory does not exist: {}").format(target.parent))
             return False
 
         layout_was_dirty = self._layout_dirty
@@ -906,7 +943,7 @@ class WayTouchBackend(QObject):
             check = _run_capture([str(HOST), "profile-check", str(temp_path)], timeout=5.0)
             if check.returncode != 0:
                 self._append_log("PROFILE SAVE REJECTED:\n" + check.stdout)
-                self._set_status("Save blocked: Rust validation rejected this profile.")
+                self._set_status(self.tr("Save blocked: Rust validation rejected this profile."))
                 return False
 
             old_mode = stat.S_IMODE(target.stat().st_mode) if target.exists() else 0o600
@@ -968,15 +1005,15 @@ class WayTouchBackend(QObject):
                 )
             if layout_conflict_path is not None:
                 self._set_status(
-                    f"Saved {target.name}; Android conflict backed up. Local layout kept. "
-                    "Press Save again to retry synchronization."
+                    self.tr("Saved {}; Android conflict backed up. Local layout kept. Press Save again to retry synchronization.")
+                    .format(target.name)
                 )
             else:
-                self._set_status(f"Saved {target.name}.")
+                self._set_status(self.tr("Saved {}.").format(target.name))
             return True
         except (OSError, TypeError, ValueError, subprocess.TimeoutExpired) as exc:
             self._append_log(f"PROFILE SAVE ERROR: {exc}")
-            self._set_status(f"Save failed: {exc}")
+            self._set_status(self.tr("Save failed: {}").format(exc))
             return False
         finally:
             if temp_path is not None:
@@ -999,22 +1036,22 @@ class WayTouchBackend(QObject):
         if temp_path is not None:
             temp_path.unlink(missing_ok=True)
         self._append_log(details if details else "No validator output.")
-        self._set_status("Profile validation passed." if okay else f"Profile invalid: {details}")
+        self._set_status(self.tr("Profile validation passed.") if okay else self.tr("Profile invalid: {}").format(details))
         return okay
 
     def _preflight(self, profile: dict[str, Any] | None = None) -> tuple[bool, str]:
         candidate = profile if profile is not None else self._profile
         if not HOST.is_file():
-            return False, "Host binary is missing. Run Build / verify."
+            return False, self.tr("Host binary is missing. Run Build / verify.")
         okay, details, temp_path = self._validate_profile_data(candidate)
         if temp_path is not None:
             temp_path.unlink(missing_ok=True)
         if not okay:
-            return False, f"Profile validation failed:\n{details}"
+            return False, self.tr("Profile validation failed:\n{}").format(details)
 
         devices = candidate.get("devices", {})
         if not devices.get("keyboard") or not devices.get("mouse"):
-            return False, "No stable keyboard/mouse assignment. Open Input devices and run Discover & configure."
+            return False, self.tr("No stable keyboard/mouse assignment. Open Input devices and run Discover & configure.")
         paths = (
             list(devices.get("keyboard", []))
             + list(devices.get("mouse", []))
@@ -1022,10 +1059,10 @@ class WayTouchBackend(QObject):
         )
         missing = [path for path in paths if not Path(path).exists()]
         if missing:
-            return False, "Configured input devices are missing:\n" + "\n".join(missing)
+            return False, self.tr("Configured input devices are missing:\n{}").format("\n".join(missing))
         unreadable = [path for path in paths if not os.access(path, os.R_OK)]
         if unreadable:
-            return False, "No read permission for input devices:\n" + "\n".join(unreadable)
+            return False, self.tr("No read permission for input devices:\n{}").format("\n".join(unreadable))
 
         mouse_config = candidate.get("mouse", {})
         cursor_config = mouse_config.get("cursor", {})
@@ -1033,12 +1070,12 @@ class WayTouchBackend(QObject):
         try:
             state = _run_capture(["adb", "get-state"], timeout=1.5)
             if state.returncode != 0 or state.stdout.strip() != "device":
-                return False, "Waydroid ADB is offline. Connect Android first."
+                return False, self.tr("Waydroid ADB is offline. Connect Android first.")
             log = _run_capture(["adb", "shell", "cat", REMOTE_LOG], timeout=1.5)
             if log.returncode != 0 or "WTCH_READY version=2" not in log.stdout:
-                return False, "Android WTCH v2 is not ready. Start/restart the Android server."
+                return False, self.tr("Android WTCH v2 is not ready. Start/restart the Android server.")
             if mouse_config.get("enabled", True) and "WTCH_MOUSE_READY port=27186" not in log.stdout:
-                return False, "Android SOURCE_MOUSE channel 27186 is not ready. Run scripts/start-server.sh again."
+                return False, self.tr("Android SOURCE_MOUSE channel 27186 is not ready. Run scripts/start-server.sh again.")
             with socket.create_connection(("127.0.0.1", 27183), timeout=0.5) as connection:
                 _authenticate_socket(connection)
             if mouse_config.get("enabled", True):
@@ -1058,10 +1095,10 @@ class WayTouchBackend(QObject):
                         if reader.readline().strip() != "PONG":
                             raise ConnectionError("Android cursor control channel did not answer PING")
             if self._read_android_layout_envelope() is None:
-                return False, "Android layout sync channel 27184 is not ready or returned an invalid revisioned profile."
+                return False, self.tr("Android layout sync channel 27184 is not ready or returned an invalid revisioned profile.")
         except (OSError, subprocess.TimeoutExpired) as exc:
-            return False, f"Android connection preflight failed: {exc}"
-        return True, "Preflight checks passed."
+            return False, self.tr("Android connection preflight failed: {}").format(exc)
+        return True, self.tr("Preflight checks passed.")
 
     def _configure_process(self, process: QProcess, label: str, stream_output: bool = True) -> None:
         process.setWorkingDirectory(str(ROOT))
@@ -1103,27 +1140,27 @@ class WayTouchBackend(QObject):
         if "CONTROL_SESSION_INTERRUPTED" in line:
             self._set_controller_state("Reconnecting")
             self._set_status(
-                "Android/input link interrupted; WayTouch is reconnecting automatically…"
+                self.tr("Android/input link interrupted; WayTouch is reconnecting automatically…")
             )
         elif "Connected to Android WTCH v2" in line:
             if self._controller_state == "Reconnecting":
                 self._set_controller_state("Connected")
-                self._set_status("Android connection restored; press F1 to capture the mouse.")
+                self._set_status(self.tr("Android connection restored; press F1 to capture the mouse."))
 
         if "MOUSE_CAPTURE state=active" in line or "exclusive input capture active" in line.lower():
             self._set_controller_state("Capturing")
-            self._set_status("Mouse captured by Android.")
+            self._set_status(self.tr("Mouse captured by Android."))
         elif "MOUSE_CAPTURE state=inactive" in line:
             self._set_controller_state("Connected")
             self._set_camera_locked(False)
-            self._set_status("Mouse released to the host; Android link remains connected.")
+            self._set_status(self.tr("Mouse released to the host; Android link remains connected."))
 
         if "AIM_LOCK state=locked" in line:
             self._set_camera_locked(True)
-            self._set_status("Camera Aim is locked (F2). Press F2 again to unlock.")
+            self._set_status(self.tr("Camera Aim is locked (F2). Press F2 again to unlock."))
         elif "AIM_LOCK state=unlocked" in line:
             self._set_camera_locked(False)
-            self._set_status("Camera Aim is unlocked.")
+            self._set_status(self.tr("Camera Aim is unlocked."))
 
     def _set_camera_locked(self, value: bool) -> None:
         value = bool(value)
@@ -1151,7 +1188,7 @@ class WayTouchBackend(QObject):
         self._preflight_running = True
         self._preflight_cancelled = False
         self._set_controller_state("Checking")
-        self._set_status("Checking profile, input devices and Android channels…")
+        self._set_status(self.tr("Checking profile, input devices and Android channels…"))
         self._append_log("Preflight started in a background worker.")
         worker = _PreflightWorker(self, copy.deepcopy(self._profile))
         self._preflight_thread = worker
@@ -1166,7 +1203,7 @@ class WayTouchBackend(QObject):
         self._preflight_running = False
         if self._preflight_cancelled:
             self._set_controller_state("Stopped")
-            self._set_status("Controller start cancelled.")
+            self._set_status(self.tr("Controller start cancelled."))
             self._append_log("Preflight completed after cancellation; controller was not started.")
             if self._quit_after_stop:
                 self._quit_after_stop = False
@@ -1208,7 +1245,7 @@ class WayTouchBackend(QObject):
             self._append_log("Controller failed to start: " + process.errorString())
             self._controller = None
             self._set_controller_state("Stopped")
-            self._set_status("Controller could not start.")
+            self._set_status(self.tr("Controller could not start."))
             process.deleteLater()
 
     def _controller_finished(self, code: int, status: QProcess.ExitStatus) -> None:
@@ -1235,7 +1272,7 @@ class WayTouchBackend(QObject):
         self._set_camera_locked(False)
         self._controller_line_buffer = ""
         self._set_controller_state("Stopped")
-        self._set_status("Controller stopped; physical input devices released.")
+        self._set_status(self.tr("Controller stopped; physical input devices released."))
         if self._quit_after_stop:
             self._quit_after_stop = False
             self.quitRequested.emit()
@@ -1246,7 +1283,7 @@ class WayTouchBackend(QObject):
         if self._preflight_running:
             self._preflight_cancelled = True
             self._set_controller_state("Stopping")
-            self._set_status("Cancelling controller start after current checks finish.")
+            self._set_status(self.tr("Cancelling controller start after current checks finish."))
             return
         process = self._controller
         if process is None or process.state() == QProcess.NotRunning:
@@ -1294,7 +1331,7 @@ class WayTouchBackend(QObject):
             self._probe_process = None
         if code != 0 or output != "device":
             self._set_server_state("ADB OFFLINE", False)
-            self._set_status("Waydroid ADB is offline; attempting automatic reconnection…")
+            self._set_status(self.tr("Waydroid ADB is offline; attempting automatic reconnection…"))
             self._schedule_adb_recovery()
             return
 
@@ -1315,7 +1352,7 @@ class WayTouchBackend(QObject):
             self._probe_process = None
         if code != 0 or "WTCH_READY version=2" not in output:
             self._set_server_state("ANDROID SERVER NOT READY", False)
-            self._set_status("ADB is connected, but WTCH v2 has not reported READY; restarting Android IPC.")
+            self._set_status(self.tr("ADB is connected, but WTCH v2 has not reported READY; restarting Android IPC."))
             self._schedule_server_recovery()
             return
 
@@ -1324,7 +1361,7 @@ class WayTouchBackend(QObject):
         mouse_enabled = bool(mouse_config.get("enabled", True))
         if mouse_enabled and "WTCH_MOUSE_READY port=27186" not in output:
             self._set_server_state("MOUSE CHANNEL OFFLINE", False)
-            self._set_status("Android SOURCE_MOUSE has not reported READY; restarting Android IPC.")
+            self._set_status(self.tr("Android SOURCE_MOUSE has not reported READY; restarting Android IPC."))
             self._schedule_server_recovery()
             return
 
@@ -1399,7 +1436,7 @@ class WayTouchBackend(QObject):
     @Slot()
     def startAndroidServer(self) -> None:
         if self._controller is not None or self._preflight_running:
-            self._set_status("Stop input capture before restarting Android server.")
+            self._set_status(self.tr("Stop input capture before restarting Android server."))
             return
         if self._server_process is not None and self._server_process.state() != QProcess.NotRunning:
             return
@@ -1432,7 +1469,7 @@ class WayTouchBackend(QObject):
         self._server_process = None
         if code != 0:
             self._set_server_state("ADB CONNECT FAILED", False)
-            self._set_status("waydroid adb connect failed; automatic retry is rate-limited.")
+            self._set_status(self.tr("waydroid adb connect failed; automatic retry is rate-limited."))
             return
         self._launch_server_script()
 
@@ -1444,18 +1481,18 @@ class WayTouchBackend(QObject):
         self._server_process = None
         if code != 0:
             self._set_server_state("SERVER START FAILED", False)
-            self._set_status("Android server launch failed; inspect the activity log.")
+            self._set_status(self.tr("Android server launch failed; inspect the activity log."))
         else:
-            self._set_status("Android server launch script completed; checking readiness…")
+            self._set_status(self.tr("Android server launch script completed; checking readiness…"))
             QTimer.singleShot(350, self.refreshServerStatus)
 
     @Slot()
     def buildProject(self) -> None:
         if self._build_process is not None and self._build_process.state() != QProcess.NotRunning:
-            self._set_status("Build is already running.")
+            self._set_status(self.tr("Build is already running."))
             return
         if self._controller is not None or self._preflight_running:
-            self._set_status("Stop input capture before rebuilding.")
+            self._set_status(self.tr("Stop input capture before rebuilding."))
             return
         process = QProcess(self)
         self._configure_process(process, "build")
@@ -1473,14 +1510,14 @@ class WayTouchBackend(QObject):
             process.deleteLater()
         self._build_process = None
         if code == 0:
-            self._set_status("Build and all configured checks passed.")
+            self._set_status(self.tr("Build and all configured checks passed."))
         else:
-            self._set_status(f"Build failed with exit code {code}; inspect the log.")
+            self._set_status(self.tr("Build failed with exit code {}; inspect the log.").format(code))
 
     @Slot()
     def scanInputDevices(self) -> None:
         if not HOST.is_file():
-            self._set_status("Build the Rust host before scanning input devices.")
+            self._set_status(self.tr("Build the Rust host before scanning input devices."))
             return
         if self._scan_process is not None and self._scan_process.state() != QProcess.NotRunning:
             return
@@ -1499,20 +1536,20 @@ class WayTouchBackend(QObject):
             output = bytes(process.readAllStandardOutput()).decode("utf-8", errors="replace")
             process.deleteLater()
         self._scan_process = None
-        self._device_summary = output.strip() or "No input-device output."
+        self._device_summary = output.strip() or self.tr("No input-device output.")
         self.deviceSummaryChanged.emit()
-        self._set_status("Input device scan completed." if code == 0 else "Device scan failed.")
+        self._set_status(self.tr("Input device scan completed.") if code == 0 else self.tr("Device scan failed."))
 
     @Slot()
     def discoverAndApplyInputDevices(self) -> None:
         if self._controller is not None or self._preflight_running:
-            self._set_status("Stop the controller before discovering or changing input devices.")
+            self._set_status(self.tr("Stop the controller before discovering or changing input devices."))
             return
         if self._dirty:
-            self._set_status("Save or discard profile edits before applying device discovery.")
+            self._set_status(self.tr("Save or discard profile edits before applying device discovery."))
             return
         if not HOST.is_file():
-            self._set_status("Build the Rust host before discovering input devices.")
+            self._set_status(self.tr("Build the Rust host before discovering input devices."))
             return
         if self._discovery_process is not None and self._discovery_process.state() != QProcess.NotRunning:
             return
@@ -1523,7 +1560,7 @@ class WayTouchBackend(QObject):
         process.setArguments(["discover", "--apply", str(self._profile_path)])
         process.finished.connect(self._discovery_finished)
         self._discovery_process = process
-        self._set_status("Discovering stable keyboard, mouse and touchpad links…")
+        self._set_status(self.tr("Discovering stable keyboard, mouse and touchpad links…"))
         self._append_log(f"$ waytouch-host discover --apply {self._profile_path}")
         process.start()
 
@@ -1534,13 +1571,13 @@ class WayTouchBackend(QObject):
             output = bytes(process.readAllStandardOutput()).decode("utf-8", errors="replace")
             process.deleteLater()
         self._discovery_process = None
-        self._device_summary = output.strip() or "Device discovery returned no output."
+        self._device_summary = output.strip() or self.tr("Device discovery returned no output.")
         self.deviceSummaryChanged.emit()
         if output.strip():
             self._append_log(output)
 
         if code != 0:
-            self._set_status("Device discovery failed. Connect a keyboard and relative mouse with stable udev links; inspect the log.")
+            self._set_status(self.tr("Device discovery failed. Connect a keyboard and relative mouse with stable udev links; inspect the log."))
             return
         try:
             data = json.loads(self._profile_path.read_text(encoding="utf-8"))
@@ -1553,22 +1590,24 @@ class WayTouchBackend(QObject):
             self.profileChanged.emit()
             self._set_dirty(False)
             self._set_status(
-                f"Discovery applied: {len(keyboard)} keyboard, {len(mouse)} mouse and "
-                f"{len(devices.get('suppress', []))} suppress-only link(s). Validate the profile before starting."
+                self.tr(
+                    "Discovery applied: {} keyboard, {} mouse and {} suppress-only link(s). "
+                    "Validate the profile before starting."
+                ).format(len(keyboard), len(mouse), len(devices.get("suppress", [])))
             )
         except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
-            self._set_status(f"Discovery completed, but profile reload failed: {exc}")
+            self._set_status(self.tr("Discovery completed, but profile reload failed: {}").format(exc))
             self._append_log(f"DEVICE DISCOVERY RELOAD ERROR: {exc}")
 
     @Slot()
     def testVirtualMouse(self) -> None:
         if self._controller is not None or self._preflight_running:
-            self._set_status("Stop controller before the standalone virtual mouse test.")
+            self._set_status(self.tr("Stop controller before the standalone virtual mouse test."))
             return
         if self._test_process is not None and self._test_process.state() != QProcess.NotRunning:
             return
         if not HOST.is_file():
-            self._set_status("Build the Rust host first.")
+            self._set_status(self.tr("Build the Rust host first."))
             return
         process = QProcess(self)
         self._configure_process(process, "uinput test")
@@ -1585,7 +1624,7 @@ class WayTouchBackend(QObject):
             self._read_process_output(process, "uinput test")
             process.deleteLater()
         self._test_process = None
-        self._set_status("Virtual mouse test completed." if code == 0 else "Virtual mouse test failed; inspect log.")
+        self._set_status(self.tr("Virtual mouse test completed.") if code == 0 else self.tr("Virtual mouse test failed; inspect log."))
 
     @Slot()
     def clearLog(self) -> None:
@@ -1614,6 +1653,7 @@ def main() -> int:
     app.setApplicationName("WayTouch")
     app.setOrganizationName("WayTouch")
     app.setOrganizationDomain("waytouch.local")
+    install_ui_translator(app)
     backend = WayTouchBackend()
     engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("wayTouchApi", backend)

@@ -36,11 +36,11 @@ ApplicationWindow {
     }
 
     property var sectionItems: [
-        { title: "Status", icon: "◈" },
-        { title: "Mouse & camera", icon: "⌖" },
-        { title: "Touch layout", icon: "▦" },
-        { title: "Input devices", icon: "⌨" },
-        { title: "Diagnostics", icon: "⌁" }
+        { title: qsTr("Status"), icon: "◈" },
+        { title: qsTr("Mouse & camera"), icon: "⌖" },
+        { title: qsTr("Touch layout"), icon: "▦" },
+        { title: qsTr("Input devices"), icon: "⌨" },
+        { title: qsTr("Diagnostics"), icon: "⌁" }
     ]
 
     function sectionItem(i) {
@@ -56,11 +56,39 @@ ApplicationWindow {
 
     function heroTitle() {
         const state = wayTouchApi.controllerState
-        if (state === "Capturing") return "Input capture active"
-        if (state === "Checking") return "Checking Android connection…"
-        if (state === "Starting") return "Starting controller…"
-        if (state === "Stopping") return "Cancelling / releasing…"
-        return "Ready when you are"
+        if (state === "Capturing") return qsTr("Input capture active")
+        if (state === "Checking") return qsTr("Checking Android connection…")
+        if (state === "Starting") return qsTr("Starting controller…")
+        if (state === "Stopping") return qsTr("Cancelling / releasing…")
+        return qsTr("Ready when you are")
+    }
+
+    // Controller/server states are internal English identifiers compared in
+    // Python; they are translated for display only, here.
+    function controllerStateLabel() {
+        const state = wayTouchApi.controllerState
+        if (state === "Stopped") return qsTr("Stopped")
+        if (state === "Starting") return qsTr("Starting")
+        if (state === "Capturing") return qsTr("Capturing")
+        if (state === "Checking") return qsTr("Checking")
+        if (state === "Connected") return qsTr("Connected")
+        if (state === "Reconnecting") return qsTr("Reconnecting")
+        if (state === "Stopping") return qsTr("Stopping")
+        return state
+    }
+
+    function serverStateLabel() {
+        const state = wayTouchApi.serverState
+        if (state === "Checking") return qsTr("Checking")
+        if (state === "ANDROID READY") return qsTr("ANDROID READY")
+        if (state === "ADB OFFLINE") return qsTr("ADB OFFLINE")
+        if (state === "ANDROID SERVER NOT READY") return qsTr("ANDROID SERVER NOT READY")
+        if (state === "MOUSE CHANNEL OFFLINE") return qsTr("MOUSE CHANNEL OFFLINE")
+        if (state === "TCP CHANNEL OFFLINE") return qsTr("TCP CHANNEL OFFLINE")
+        if (state === "LAYOUT CHANNEL OFFLINE") return qsTr("LAYOUT CHANNEL OFFLINE")
+        if (state === "ADB CONNECT FAILED") return qsTr("ADB CONNECT FAILED")
+        if (state === "SERVER START FAILED") return qsTr("SERVER START FAILED")
+        return state
     }
 
     component GlassPanel: Rectangle {
@@ -147,7 +175,7 @@ ApplicationWindow {
             }
         }
         Button {
-            text: "Apply " + parent.heading
+            text: qsTr("Apply %1").arg(parent.heading)
             flat: true
             onClicked: wayTouchApi.setDeviceList(parent.role, editor.text)
         }
@@ -213,6 +241,10 @@ ApplicationWindow {
         anchors.fill: parent
         anchors.margins: 18
         spacing: 14
+        // Right-to-left locales (for example Persian) mirror the whole
+        // workspace layout; text direction itself is handled per string.
+        LayoutMirroring.enabled: wayTouchApi.uiRightToLeft
+        LayoutMirroring.childrenInherit: true
 
         // Unified command bar: controller, Android bridge and profile
         // controls in one persistent place.
@@ -254,6 +286,7 @@ ApplicationWindow {
                             font.letterSpacing: 1.6
                         }
                         Label {
+                            objectName: "heroTitleLabel"
                             text: window.heroTitle()
                             color: "#8298ad"
                             font.pixelSize: 11
@@ -288,17 +321,17 @@ ApplicationWindow {
                         font.pixelSize: 10
                     }
                     Button {
-                        text: "Open"
+                        text: qsTr("Open")
                         flat: true
                         onClicked: openDialog.open()
                     }
                     Button {
-                        text: "Save"
+                        text: qsTr("Save")
                         highlighted: wayTouchApi.dirty
                         onClicked: wayTouchApi.saveProfile()
                     }
                     Button {
-                        text: "Save as"
+                        text: qsTr("Save as")
                         flat: true
                         onClicked: saveDialog.open()
                     }
@@ -315,7 +348,7 @@ ApplicationWindow {
                     spacing: 10
 
                     Button {
-                        text: wayTouchApi.controllerRunning ? "Stop controller" : "Start controller"
+                        text: wayTouchApi.controllerRunning ? qsTr("Stop controller") : qsTr("Start controller")
                         icon.name: wayTouchApi.controllerRunning ? "media-playback-stop" : "media-playback-start"
                         highlighted: !wayTouchApi.controllerRunning
                         enabled: wayTouchApi.controllerRunning || wayTouchApi.serverReady
@@ -327,7 +360,7 @@ ApplicationWindow {
                         spacing: 7
                         StatusDot { dotColor: wayTouchApi.controllerRunning ? "#5bd6a3" : "#7f91a4" }
                         Label {
-                            text: wayTouchApi.controllerState.toUpperCase()
+                            text: window.controllerStateLabel().toUpperCase()
                             color: wayTouchApi.controllerRunning ? "#89dfba" : "#9aabba"
                             font.pixelSize: 10
                             font.weight: Font.Bold
@@ -346,7 +379,7 @@ ApplicationWindow {
                         spacing: 7
                         StatusDot { dotColor: wayTouchApi.serverReady ? "#5bd6a3" : "#d99c55" }
                         Label {
-                            text: wayTouchApi.serverReady ? "ANDROID READY" : "ANDROID OFFLINE"
+                            text: wayTouchApi.serverReady ? qsTr("ANDROID READY") : qsTr("ANDROID OFFLINE")
                             color: wayTouchApi.serverReady ? "#8ce4be" : "#e8bd78"
                             font.pixelSize: 10
                             font.weight: Font.Bold
@@ -354,25 +387,25 @@ ApplicationWindow {
                         }
                     }
                     Label {
-                        text: wayTouchApi.serverState
+                        text: window.serverStateLabel()
                         color: "#a9bccd"
                         font.pixelSize: 10
                         elide: Text.ElideRight
                         Layout.preferredWidth: 280
                     }
                     Button {
-                        text: "Refresh"
+                        text: qsTr("Refresh")
                         flat: true
                         onClicked: wayTouchApi.refreshServerStatus()
                     }
                     Button {
-                        text: "Start / restart Android"
+                        text: qsTr("Start / restart Android")
                         flat: true
                         enabled: !wayTouchApi.controllerRunning
                         onClicked: wayTouchApi.startAndroidServer()
                     }
                     Button {
-                        text: "Build / verify"
+                        text: qsTr("Build / verify")
                         flat: true
                         enabled: !wayTouchApi.controllerRunning
                         onClicked: wayTouchApi.buildProject()
@@ -400,14 +433,14 @@ ApplicationWindow {
 
                         StatusDot { dotColor: "#e9ae58" }
                         Label {
-                            text: "AIM LOCKED"
+                            text: qsTr("AIM LOCKED")
                             color: "#f0c27e"
                             font.pixelSize: 10
                             font.weight: Font.Bold
                             font.letterSpacing: 1.0
                         }
                         Label {
-                            text: "Camera Aim is locked. Press F2 again to unlock. F1 releases mouse capture."
+                            text: qsTr("Camera Aim is locked. Press F2 again to unlock. F1 releases mouse capture.")
                             color: "#e1cba9"
                             font.pixelSize: 11
                             wrapMode: Text.WordWrap
@@ -459,7 +492,7 @@ ApplicationWindow {
 
                 Item { Layout.fillWidth: true }
                 Label {
-                    text: "One page · Emergency stop: Ctrl + Alt + Esc"
+                    text: qsTr("One page · Emergency stop: Ctrl + Alt + Esc")
                     color: "#637b91"
                     font.pixelSize: 10
                 }
@@ -505,8 +538,8 @@ ApplicationWindow {
                             Layout.fillWidth: true
 
                             SectionHeading {
-                                heading: "Status"
-                                detail: "Controller, Android bridge and profile health. Start and stop the controller from the command bar above at any time."
+                                heading: qsTr("Status")
+                                detail: qsTr("Controller, Android bridge and profile health. Start and stop the controller from the command bar above at any time.")
                             }
 
                             GridLayout {
@@ -522,9 +555,9 @@ ApplicationWindow {
                                         anchors.fill: parent
                                         anchors.margins: 15
                                         spacing: 7
-                                        Eyebrow { text: "ANDROID BRIDGE" }
+                                        Eyebrow { text: qsTr("ANDROID BRIDGE") }
                                         Label {
-                                            text: wayTouchApi.serverState
+                                            text: window.serverStateLabel()
                                             color: wayTouchApi.serverReady ? "#84e0b9" : "#e6b66d"
                                             font.pixelSize: 16
                                             font.weight: Font.DemiBold
@@ -540,9 +573,9 @@ ApplicationWindow {
                                         anchors.fill: parent
                                         anchors.margins: 15
                                         spacing: 7
-                                        Eyebrow { text: "TOUCH ENGINE" }
-                                        Label { text: "10 pointers"; color: "#eaf3f8"; font.pixelSize: 17; font.weight: Font.DemiBold }
-                                        Label { text: "Multi-touch · WASD · action bindings"; color: "#8299ad"; font.pixelSize: 10 }
+                                        Eyebrow { text: qsTr("TOUCH ENGINE") }
+                                        Label { text: qsTr("10 pointers"); color: "#eaf3f8"; font.pixelSize: 17; font.weight: Font.DemiBold }
+                                        Label { text: qsTr("Multi-touch · WASD · action bindings"); color: "#8299ad"; font.pixelSize: 10 }
                                     }
                                 }
                                 GlassPanel {
@@ -552,14 +585,14 @@ ApplicationWindow {
                                         anchors.fill: parent
                                         anchors.margins: 15
                                         spacing: 7
-                                        Eyebrow { text: "MOUSE ENGINE" }
+                                        Eyebrow { text: qsTr("MOUSE ENGINE") }
                                         Label {
-                                            text: !wayTouchApi.profile.mouse.enabled ? "Forwarding disabled" :
-                                                  wayTouchApi.profile.mouse.look.mode === "touch_drag" ? "Touch Drag camera" : "Native relative mouse"
+                                            text: !wayTouchApi.profile.mouse.enabled ? qsTr("Forwarding disabled") :
+                                                  wayTouchApi.profile.mouse.look.mode === "touch_drag" ? qsTr("Touch Drag camera") : qsTr("Native relative mouse")
                                             color: "#eaf3f8"; font.pixelSize: 17; font.weight: Font.DemiBold
                                         }
                                         Label {
-                                            text: "Camera lock: F2 · Mouse-button mapping: always enabled"
+                                            text: qsTr("Camera lock: F2 · Mouse-button mapping: always enabled")
                                             color: "#8299ad"; font.pixelSize: 10
                                         }
                                     }
@@ -573,15 +606,15 @@ ApplicationWindow {
                                     anchors.fill: parent
                                     anchors.margins: 17
                                     spacing: 8
-                                    Eyebrow { text: "SAFETY" }
+                                    Eyebrow { text: qsTr("SAFETY") }
                                     Label {
-                                        text: "Exclusive input capture is active only while the controller runs."
+                                        text: qsTr("Exclusive input capture is active only while the controller runs.")
                                         color: "#e1edf5"
                                         font.pixelSize: 13
                                         font.weight: Font.Medium
                                     }
                                     Label {
-                                        text: "GNOME will not receive captured keyboard, mouse or selected touchpad events. Emergency stop: Ctrl + Alt + Esc. Closing this app also terminates the controller."
+                                        text: qsTr("GNOME will not receive captured keyboard, mouse or selected touchpad events. Emergency stop: Ctrl + Alt + Esc. Closing this app also terminates the controller.")
                                         color: "#91a6ba"
                                         font.pixelSize: 11
                                         wrapMode: Text.WordWrap
@@ -605,8 +638,8 @@ ApplicationWindow {
                             Layout.fillWidth: true
 
                             SectionHeading {
-                                heading: "Mouse & camera"
-                                detail: "Choose how the camera receives motion, then configure Aim and pointer visibility."
+                                heading: qsTr("Mouse & camera")
+                                detail: qsTr("Choose how the camera receives motion, then configure Aim and pointer visibility.")
                             }
 
                             GlassPanel {
@@ -616,21 +649,21 @@ ApplicationWindow {
                                     anchors.fill: parent
                                     anchors.margins: 17
                                     spacing: 11
-                                    Eyebrow { text: "START HERE · RECOMMENDED PRESETS" }
+                                    Eyebrow { text: qsTr("START HERE · RECOMMENDED PRESETS") }
                                     RowLayout {
                                         Layout.fillWidth: true
                                         spacing: 10
                                         ColumnLayout {
                                             Layout.fillWidth: true
                                             spacing: 3
-                                            Label { text: "Mobile shooter"; color: "#f2f7fb"; font.pixelSize: 14; font.weight: Font.DemiBold }
+                                            Label { text: qsTr("Mobile shooter"); color: "#f2f7fb"; font.pixelSize: 14; font.weight: Font.DemiBold }
                                             Label {
-                                                text: "Press F2 while mouse capture is active to lock/unlock camera Aim. Mouse-button-to-touch mapping stays enabled."
+                                                text: qsTr("Press F2 while mouse capture is active to lock/unlock camera Aim. Mouse-button-to-touch mapping stays enabled.")
                                                 color: "#9bb0c3"; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true
                                             }
                                         }
                                         Button {
-                                            text: "Use recommended"
+                                            text: qsTr("Use recommended")
                                             highlighted: wayTouchApi.profile.mouse.look.mode !== "touch_drag"
                                             enabled: !wayTouchApi.controllerRunning
                                             onClicked: wayTouchApi.setMousePreset("mobile_shooter")
@@ -642,14 +675,14 @@ ApplicationWindow {
                                         ColumnLayout {
                                             Layout.fillWidth: true
                                             spacing: 3
-                                            Label { text: "Native relative mouse"; color: "#e8f0f6"; font.pixelSize: 13; font.weight: Font.Medium }
+                                            Label { text: qsTr("Native relative mouse"); color: "#e8f0f6"; font.pixelSize: 13; font.weight: Font.Medium }
                                             Label {
-                                                text: "For games that explicitly capture raw relative mouse input. This is not a touch-camera fallback."
+                                                text: qsTr("For games that explicitly capture raw relative mouse input. This is not a touch-camera fallback.")
                                                 color: "#8da3b8"; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true
                                             }
                                         }
                                         Button {
-                                            text: "Use native"
+                                            text: qsTr("Use native")
                                             flat: true
                                             enabled: !wayTouchApi.controllerRunning
                                             onClicked: wayTouchApi.setMousePreset("native_relative")
@@ -657,12 +690,12 @@ ApplicationWindow {
                                     }
                                     Label {
                                         text: wayTouchApi.controllerRunning
-                                              ? "Stop the controller before changing mouse presets."
-                                              : "Preset changes are saved with the selected profile. Fine-tune sensitivity below."
+                                              ? qsTr("Stop the controller before changing mouse presets.")
+                                              : qsTr("Preset changes are saved with the selected profile. Fine-tune sensitivity below.")
                                         color: "#80d8bd"; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true
                                     }
                                     Label {
-                                        text: "Start with the host mouse free. F1 captures/releases mouse input; F2 locks/unlocks camera Aim while captured. Mouse-button mappings stay enabled. F3 has no WayTouch hotkey action."
+                                        text: qsTr("Start with the host mouse free. F1 captures/releases mouse input; F2 locks/unlocks camera Aim while captured. Mouse-button mappings stay enabled. F3 has no WayTouch hotkey action.")
                                         color: "#8fa5ba"; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true
                                     }
                                 }
@@ -679,8 +712,8 @@ ApplicationWindow {
                                         ColumnLayout {
                                             Layout.fillWidth: true
                                             spacing: 2
-                                            Label { text: "Native mouse forwarding"; color: "#edf4f9"; font.pixelSize: 14; font.weight: Font.Medium }
-                                            Label { text: "Create the virtual evdev mouse and forward relative movement."; color: "#8da3b8"; font.pixelSize: 11; wrapMode: Text.WordWrap }
+                                            Label { text: qsTr("Native mouse forwarding"); color: "#edf4f9"; font.pixelSize: 14; font.weight: Font.Medium }
+                                            Label { text: qsTr("Create the virtual evdev mouse and forward relative movement."); color: "#8da3b8"; font.pixelSize: 11; wrapMode: Text.WordWrap }
                                         }
                                         Switch {
                                             checked: wayTouchApi.profile.mouse.enabled
@@ -693,8 +726,8 @@ ApplicationWindow {
                                         ColumnLayout {
                                             Layout.fillWidth: true
                                             spacing: 2
-                                            Label { text: "Native mouse buttons"; color: "#edf4f9"; font.pixelSize: 14 }
-                                            Label { text: "Forward left, right, middle, side and extra button transitions."; color: "#8da3b8"; font.pixelSize: 11; wrapMode: Text.WordWrap }
+                                            Label { text: qsTr("Native mouse buttons"); color: "#edf4f9"; font.pixelSize: 14 }
+                                            Label { text: qsTr("Forward left, right, middle, side and extra button transitions."); color: "#8da3b8"; font.pixelSize: 11; wrapMode: Text.WordWrap }
                                         }
                                         Switch {
                                             checked: wayTouchApi.profile.mouse.native_buttons
@@ -707,11 +740,11 @@ ApplicationWindow {
                                         ColumnLayout {
                                             Layout.fillWidth: true
                                             spacing: 2
-                                            Label { text: "Mouse Look"; color: "#edf4f9"; font.pixelSize: 14 }
+                                            Label { text: qsTr("Mouse Look"); color: "#edf4f9"; font.pixelSize: 14 }
                                             Label {
                                                 text: wayTouchApi.profile.mouse.look.mode === "touch_drag"
-                                                      ? "Mouse motion becomes a virtual Android finger; this works with touch-based mobile game cameras."
-                                                      : "Mouse motion is injected through Android InputManager as SOURCE_MOUSE. The game must support native Android mouse input."
+                                                      ? qsTr("Mouse motion becomes a virtual Android finger; this works with touch-based mobile game cameras.")
+                                                      : qsTr("Mouse motion is injected through Android InputManager as SOURCE_MOUSE. The game must support native Android mouse input.")
                                                 color: "#8da3b8"; font.pixelSize: 11; wrapMode: Text.WordWrap
                                             }
                                         }
@@ -723,9 +756,9 @@ ApplicationWindow {
                                     Rectangle { Layout.fillWidth: true; height: 1; color: "#2d4052" }
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        Label { text: "Camera control mode"; color: "#e6eff6"; font.pixelSize: 12; Layout.fillWidth: true }
+                                        Label { text: qsTr("Camera control mode"); color: "#e6eff6"; font.pixelSize: 12; Layout.fillWidth: true }
                                         ComboBox {
-                                            model: ["Relative mouse", "Touch drag"]
+                                            model: [qsTr("Relative mouse"), qsTr("Touch drag")]
                                             currentIndex: wayTouchApi.profile.mouse.look.mode === "touch_drag" ? 1 : 0
                                             onActivated: function(i) {
                                                 wayTouchApi.setValue("mouse.look.mode", i === 1 ? "touch_drag" : "relative_mouse")
@@ -738,8 +771,8 @@ ApplicationWindow {
                                         ColumnLayout {
                                             Layout.fillWidth: true
                                             spacing: 2
-                                            Label { text: "Aim toggle"; color: "#edf4f9"; font.pixelSize: 13 }
-                                            Label { text: "While the mouse is captured, press F2 to toggle camera Aim. Mouse buttons never toggle the camera lock."; color: "#8da3b8"; font.pixelSize: 11; wrapMode: Text.WordWrap }
+                                            Label { text: qsTr("Aim toggle"); color: "#edf4f9"; font.pixelSize: 13 }
+                                            Label { text: qsTr("While the mouse is captured, press F2 to toggle camera Aim. Mouse buttons never toggle the camera lock."); color: "#8da3b8"; font.pixelSize: 11; wrapMode: Text.WordWrap }
                                         }
                                     }
                                 }
@@ -751,11 +784,11 @@ ApplicationWindow {
                                     anchors.fill: parent
                                     anchors.margins: 18
                                     spacing: 14
-                                    Eyebrow { text: "POINTER RESPONSE" }
+                                    Eyebrow { text: qsTr("POINTER RESPONSE") }
 
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        Label { text: "Cursor speed"; color: "#e6eff6"; font.pixelSize: 12; Layout.fillWidth: true }
+                                        Label { text: qsTr("Cursor speed"); color: "#e6eff6"; font.pixelSize: 12; Layout.fillWidth: true }
                                         Label { text: Number(wayTouchApi.profile.mouse.cursor_speed).toFixed(2) + "×"; color: "#82dfc7"; font.pixelSize: 12; font.weight: Font.DemiBold }
                                     }
                                     Slider {
@@ -768,15 +801,15 @@ ApplicationWindow {
 
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        Label { text: "Genre tuning"; color: "#e6eff6"; font.pixelSize: 12; Layout.fillWidth: true }
+                                        Label { text: qsTr("Genre tuning"); color: "#e6eff6"; font.pixelSize: 12; Layout.fillWidth: true }
                                         Button { text: "FPS"; onClicked: wayTouchApi.setLookPreset("fps") }
                                         Button { text: "RPG"; onClicked: wayTouchApi.setLookPreset("rpg") }
                                         Button { text: "MOBA"; onClicked: wayTouchApi.setLookPreset("moba") }
                                     }
-                                    Eyebrow { text: "CAMERA SENSITIVITY" }
+                                    Eyebrow { text: qsTr("CAMERA SENSITIVITY") }
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        Label { text: "Horizontal · X"; color: "#e6eff6"; font.pixelSize: 12; Layout.fillWidth: true }
+                                        Label { text: qsTr("Horizontal · X"); color: "#e6eff6"; font.pixelSize: 12; Layout.fillWidth: true }
                                         Label { text: Number(wayTouchApi.profile.mouse.look.sensitivity_x).toFixed(2); color: "#82dfc7"; font.pixelSize: 12; font.weight: Font.DemiBold }
                                     }
                                     Slider {
@@ -787,7 +820,7 @@ ApplicationWindow {
                                     }
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        Label { text: "Vertical · Y"; color: "#e6eff6"; font.pixelSize: 12; Layout.fillWidth: true }
+                                        Label { text: qsTr("Vertical · Y"); color: "#e6eff6"; font.pixelSize: 12; Layout.fillWidth: true }
                                         Label { text: Number(wayTouchApi.profile.mouse.look.sensitivity_y).toFixed(2); color: "#82dfc7"; font.pixelSize: 12; font.weight: Font.DemiBold }
                                     }
                                     Slider {
@@ -800,7 +833,7 @@ ApplicationWindow {
 
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        Label { text: "EMA alpha · new-sample weight"; color: "#e6eff6"; font.pixelSize: 12; Layout.fillWidth: true }
+                                        Label { text: qsTr("EMA alpha · new-sample weight"); color: "#e6eff6"; font.pixelSize: 12; Layout.fillWidth: true }
                                         Label { text: Number(1.0 - wayTouchApi.profile.mouse.look.smoothing).toFixed(2); color: "#82dfc7"; font.pixelSize: 12 }
                                     }
                                     Slider {
@@ -811,7 +844,7 @@ ApplicationWindow {
                                     }
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        Label { text: "Raw-count deadzone"; color: "#e6eff6"; font.pixelSize: 12; Layout.fillWidth: true }
+                                        Label { text: qsTr("Raw-count deadzone"); color: "#e6eff6"; font.pixelSize: 12; Layout.fillWidth: true }
                                         Label { text: Number(wayTouchApi.profile.mouse.look.deadzone).toFixed(1); color: "#82dfc7"; font.pixelSize: 12 }
                                     }
                                     Slider {
@@ -822,7 +855,7 @@ ApplicationWindow {
                                     }
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        Label { text: "TouchDrag rate cap"; color: "#e6eff6"; font.pixelSize: 12; Layout.fillWidth: true }
+                                        Label { text: qsTr("TouchDrag rate cap"); color: "#e6eff6"; font.pixelSize: 12; Layout.fillWidth: true }
                                         Label { text: String(wayTouchApi.profile.mouse.look.rate_cap_hz) + " Hz"; color: "#82dfc7"; font.pixelSize: 12 }
                                     }
                                     Slider {
@@ -835,12 +868,12 @@ ApplicationWindow {
                                     Rectangle { Layout.fillWidth: true; height: 1; color: "#2d4052" }
 
                                     Label {
-                                        text: "F2 is the camera lock shortcut while F1 capture is active. Mouse-button mappings remain enabled. F3 is not a WayTouch hotkey."
+                                        text: qsTr("F2 is the camera lock shortcut while F1 capture is active. Mouse-button mappings remain enabled. F3 is not a WayTouch hotkey.")
                                         color: "#8fa5ba"; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true
                                     }
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        Label { text: "Invert vertical axis"; color: "#e6eff6"; font.pixelSize: 12; Layout.fillWidth: true }
+                                        Label { text: qsTr("Invert vertical axis"); color: "#e6eff6"; font.pixelSize: 12; Layout.fillWidth: true }
                                         Switch {
                                             checked: wayTouchApi.profile.mouse.look.invert_y
                                             onToggled: wayTouchApi.setValue("mouse.look.invert_y", checked)
@@ -851,10 +884,10 @@ ApplicationWindow {
                                         visible: wayTouchApi.profile.mouse.look.mode === "touch_drag"
                                         spacing: 9
                                         Rectangle { Layout.fillWidth: true; height: 1; color: "#2d4052" }
-                                        Eyebrow { text: "TOUCH DRAG CAMERA REGION" }
+                                        Eyebrow { text: qsTr("TOUCH DRAG CAMERA REGION") }
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            Label { text: "Camera finger anchor · X"; color: "#e6eff6"; font.pixelSize: 11; Layout.fillWidth: true }
+                                            Label { text: qsTr("Camera finger anchor · X"); color: "#e6eff6"; font.pixelSize: 11; Layout.fillWidth: true }
                                             Label { text: Number(wayTouchApi.profile.mouse.look.touch_anchor[0]).toFixed(2); color: "#82dfc7"; font.pixelSize: 11 }
                                         }
                                         Slider {
@@ -866,7 +899,7 @@ ApplicationWindow {
                                         }
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            Label { text: "Camera finger anchor · Y"; color: "#e6eff6"; font.pixelSize: 11; Layout.fillWidth: true }
+                                            Label { text: qsTr("Camera finger anchor · Y"); color: "#e6eff6"; font.pixelSize: 11; Layout.fillWidth: true }
                                             Label { text: Number(wayTouchApi.profile.mouse.look.touch_anchor[1]).toFixed(2); color: "#82dfc7"; font.pixelSize: 11 }
                                         }
                                         Slider {
@@ -878,7 +911,7 @@ ApplicationWindow {
                                         }
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            Label { text: "Left boundary"; color: "#e6eff6"; font.pixelSize: 11; Layout.fillWidth: true }
+                                            Label { text: qsTr("Left boundary"); color: "#e6eff6"; font.pixelSize: 11; Layout.fillWidth: true }
                                             Label { text: Number(wayTouchApi.profile.mouse.look.touch_bounds[0]).toFixed(2); color: "#82dfc7"; font.pixelSize: 11 }
                                         }
                                         Slider {
@@ -889,7 +922,7 @@ ApplicationWindow {
                                         }
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            Label { text: "Right boundary"; color: "#e6eff6"; font.pixelSize: 11; Layout.fillWidth: true }
+                                            Label { text: qsTr("Right boundary"); color: "#e6eff6"; font.pixelSize: 11; Layout.fillWidth: true }
                                             Label { text: Number(wayTouchApi.profile.mouse.look.touch_bounds[2]).toFixed(2); color: "#82dfc7"; font.pixelSize: 11 }
                                         }
                                         Slider {
@@ -901,19 +934,19 @@ ApplicationWindow {
                                         }
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            Label { text: "Top / bottom limits"; color: "#e6eff6"; font.pixelSize: 11; Layout.fillWidth: true }
+                                            Label { text: qsTr("Top / bottom limits"); color: "#e6eff6"; font.pixelSize: 11; Layout.fillWidth: true }
                                             Label { text: Number(wayTouchApi.profile.mouse.look.touch_bounds[1]).toFixed(2) + " / " + Number(wayTouchApi.profile.mouse.look.touch_bounds[3]).toFixed(2); color: "#82dfc7"; font.pixelSize: 11 }
                                         }
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            Label { text: "Top"; color: "#8da3b8"; font.pixelSize: 10 }
+                                            Label { text: qsTr("Top"); color: "#8da3b8"; font.pixelSize: 10 }
                                             Slider {
                                                 Layout.fillWidth: true
                                                 from: 0.0; to: Math.min(0.5, wayTouchApi.profile.mouse.look.touch_bounds[3] - 0.001, wayTouchApi.profile.mouse.look.touch_anchor[1])
                                                 value: wayTouchApi.profile.mouse.look.touch_bounds[1]
                                                 onMoved: wayTouchApi.setValue("mouse.look.touch_bounds.1", Number(value.toFixed(3)))
                                             }
-                                            Label { text: "Bottom"; color: "#8da3b8"; font.pixelSize: 10 }
+                                            Label { text: qsTr("Bottom"); color: "#8da3b8"; font.pixelSize: 10 }
                                             Slider {
                                                 Layout.fillWidth: true
                                                 from: Math.max(0.5, wayTouchApi.profile.mouse.look.touch_bounds[1] + 0.001, wayTouchApi.profile.mouse.look.touch_anchor[1])
@@ -924,12 +957,12 @@ ApplicationWindow {
                                         }
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            Label { text: "Touch movement scale"; color: "#e6eff6"; font.pixelSize: 11; Layout.fillWidth: true }
+                                            Label { text: qsTr("Touch movement scale"); color: "#e6eff6"; font.pixelSize: 11; Layout.fillWidth: true }
                                             Label { text: Number(wayTouchApi.profile.mouse.look.touch_scale).toFixed(2) + "×"; color: "#82dfc7"; font.pixelSize: 11 }
                                         }
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            Label { text: "Recenter when camera finger reaches an edge"; color: "#e6eff6"; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                                            Label { text: qsTr("Recenter when camera finger reaches an edge"); color: "#e6eff6"; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                                             Switch {
                                                 checked: wayTouchApi.profile.mouse.look.edge_recenter
                                                 onToggled: wayTouchApi.setValue("mouse.look.edge_recenter", checked)
@@ -941,7 +974,7 @@ ApplicationWindow {
                                             onMoved: wayTouchApi.setValue("mouse.look.touch_scale", Number(value.toFixed(2)))
                                         }
                                         Label {
-                                            text: "You can configure as many action buttons as needed. Android supports up to ten simultaneous pointers, including movement and the optional camera finger."
+                                            text: qsTr("You can configure as many action buttons as needed. Android supports up to ten simultaneous pointers, including movement and the optional camera finger.")
                                             color: "#8fa5ba"; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true
                                         }
                                     }
@@ -954,10 +987,10 @@ ApplicationWindow {
                                     anchors.fill: parent
                                     anchors.margins: 18
                                     spacing: 12
-                                    Eyebrow { text: "ANDROID CUSTOM CURSOR" }
+                                    Eyebrow { text: qsTr("ANDROID CUSTOM CURSOR") }
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        Label { text: "Show WayTouch cursor over Waydroid"; color: "#e6eff6"; font.pixelSize: 12; Layout.fillWidth: true }
+                                        Label { text: qsTr("Show WayTouch cursor over Waydroid"); color: "#e6eff6"; font.pixelSize: 12; Layout.fillWidth: true }
                                         Switch {
                                             checked: wayTouchApi.profile.mouse.cursor.enabled
                                             onToggled: wayTouchApi.setValue("mouse.cursor.enabled", checked)
@@ -965,9 +998,9 @@ ApplicationWindow {
                                     }
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        Label { text: "Cursor style"; color: "#e6eff6"; font.pixelSize: 11; Layout.fillWidth: true }
+                                        Label { text: qsTr("Cursor style"); color: "#e6eff6"; font.pixelSize: 11; Layout.fillWidth: true }
                                         ComboBox {
-                                            model: ["Crosshair", "Pointer", "Dot"]
+                                            model: [qsTr("Crosshair"), qsTr("Pointer"), qsTr("Dot")]
                                             currentIndex: ["crosshair", "pointer", "dot"].indexOf(wayTouchApi.profile.mouse.cursor.style)
                                             onActivated: function(i) { wayTouchApi.setValue("mouse.cursor.style", ["crosshair", "pointer", "dot"][i]) }
                                             Layout.preferredWidth: 150
@@ -976,7 +1009,7 @@ ApplicationWindow {
                                     }
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        Label { text: "Cursor size"; color: "#e6eff6"; font.pixelSize: 11; Layout.fillWidth: true }
+                                        Label { text: qsTr("Cursor size"); color: "#e6eff6"; font.pixelSize: 11; Layout.fillWidth: true }
                                         Label { text: Number(wayTouchApi.profile.mouse.cursor.size).toFixed(0) + " dp"; color: "#82dfc7"; font.pixelSize: 11 }
                                     }
                                     Slider {
@@ -987,7 +1020,7 @@ ApplicationWindow {
                                     }
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        Label { text: "Cursor color · #RRGGBB"; color: "#e6eff6"; font.pixelSize: 11; Layout.fillWidth: true }
+                                        Label { text: qsTr("Cursor color · #RRGGBB"); color: "#e6eff6"; font.pixelSize: 11; Layout.fillWidth: true }
                                         TextField {
                                             text: wayTouchApi.profile.mouse.cursor.color
                                             placeholderText: "#ff3158"
@@ -1000,7 +1033,7 @@ ApplicationWindow {
                                     }
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        Label { text: "Hide custom cursor while aiming"; color: "#e6eff6"; font.pixelSize: 11; Layout.fillWidth: true }
+                                        Label { text: qsTr("Hide custom cursor while aiming"); color: "#e6eff6"; font.pixelSize: 11; Layout.fillWidth: true }
                                         Switch {
                                             checked: wayTouchApi.profile.mouse.cursor.hide_while_aiming
                                             onToggled: wayTouchApi.setValue("mouse.cursor.hide_while_aiming", checked)
@@ -1008,11 +1041,11 @@ ApplicationWindow {
                                         }
                                     }
                                     Label {
-                                        text: "No desktop-shell extension is required. F1 captures the selected host input device and shows the Android cursor; host-pointer visibility remains controlled by the operating system."
+                                        text: qsTr("No desktop-shell extension is required. F1 captures the selected host input device and shows the Android cursor; host-pointer visibility remains controlled by the operating system.")
                                         color: "#8fa5ba"; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true
                                     }
                                     Label {
-                                        text: "Android receives native SOURCE_MOUSE MotionEvents over TCP 27186. F2 diverts camera motion to a virtual touch finger; F1 controls host/Android mouse ownership."
+                                        text: qsTr("Android receives native SOURCE_MOUSE MotionEvents over TCP 27186. F2 diverts camera motion to a virtual touch finger; F1 controls host/Android mouse ownership.")
                                         color: "#8fa5ba"; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true
                                     }
                                 }
@@ -1024,10 +1057,10 @@ ApplicationWindow {
                                     anchors.fill: parent
                                     anchors.margins: 18
                                     spacing: 12
-                                    Eyebrow { text: "FILTERING · OPTIONAL" }
+                                    Eyebrow { text: qsTr("FILTERING · OPTIONAL") }
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        Label { text: "Smoothing"; color: "#e6eff6"; font.pixelSize: 12; Layout.fillWidth: true }
+                                        Label { text: qsTr("Smoothing"); color: "#e6eff6"; font.pixelSize: 12; Layout.fillWidth: true }
                                         Label { text: Number(wayTouchApi.profile.mouse.look.smoothing).toFixed(2); color: "#82dfc7"; font.pixelSize: 12 }
                                     }
                                     Slider {
@@ -1038,7 +1071,7 @@ ApplicationWindow {
                                     }
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        Label { text: "Deadzone"; color: "#e6eff6"; font.pixelSize: 12; Layout.fillWidth: true }
+                                        Label { text: qsTr("Deadzone"); color: "#e6eff6"; font.pixelSize: 12; Layout.fillWidth: true }
                                         Label { text: Number(wayTouchApi.profile.mouse.look.deadzone).toFixed(1) + " counts"; color: "#82dfc7"; font.pixelSize: 12 }
                                     }
                                     Slider {
@@ -1048,17 +1081,17 @@ ApplicationWindow {
                                         onMoved: wayTouchApi.setValue("mouse.look.deadzone", Number(value.toFixed(1)))
                                     }
                                     Label {
-                                        text: "For the lowest latency and most faithful aim, start with smoothing = 0 and deadzone = 0. Tune X and Y separately after testing in your game."
+                                        text: qsTr("For the lowest latency and most faithful aim, start with smoothing = 0 and deadzone = 0. Tune X and Y separately after testing in your game.")
                                         color: "#8fa5ba"
                                         font.pixelSize: 11
                                         wrapMode: Text.WordWrap
                                         Layout.fillWidth: true
                                     }
                                     Rectangle { Layout.fillWidth: true; height: 1; color: "#2d4052" }
-                                    Eyebrow { text: "ACCELERATION CURVE" }
+                                    Eyebrow { text: qsTr("ACCELERATION CURVE") }
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        Label { text: "Enable velocity acceleration"; color: "#e6eff6"; font.pixelSize: 12; Layout.fillWidth: true }
+                                        Label { text: qsTr("Enable velocity acceleration"); color: "#e6eff6"; font.pixelSize: 12; Layout.fillWidth: true }
                                         Switch {
                                             checked: wayTouchApi.profile.mouse.look.acceleration.enabled
                                             onToggled: wayTouchApi.setValue("mouse.look.acceleration.enabled", checked)
@@ -1066,7 +1099,7 @@ ApplicationWindow {
                                     }
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        Label { text: "Velocity threshold"; color: "#e6eff6"; font.pixelSize: 11; Layout.fillWidth: true }
+                                        Label { text: qsTr("Velocity threshold"); color: "#e6eff6"; font.pixelSize: 11; Layout.fillWidth: true }
                                         Label { text: Number(wayTouchApi.profile.mouse.look.acceleration.threshold).toFixed(2) + " counts/ms"; color: "#82dfc7"; font.pixelSize: 11 }
                                     }
                                     Slider {
@@ -1077,7 +1110,7 @@ ApplicationWindow {
                                     }
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        Label { text: "Maximum gain"; color: "#e6eff6"; font.pixelSize: 11; Layout.fillWidth: true }
+                                        Label { text: qsTr("Maximum gain"); color: "#e6eff6"; font.pixelSize: 11; Layout.fillWidth: true }
                                         Label { text: Number(wayTouchApi.profile.mouse.look.acceleration.max_gain).toFixed(2) + "×"; color: "#82dfc7"; font.pixelSize: 11 }
                                     }
                                     Slider {
@@ -1088,7 +1121,7 @@ ApplicationWindow {
                                     }
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        Label { text: "Curve exponent"; color: "#e6eff6"; font.pixelSize: 11; Layout.fillWidth: true }
+                                        Label { text: qsTr("Curve exponent"); color: "#e6eff6"; font.pixelSize: 11; Layout.fillWidth: true }
                                         Label { text: Number(wayTouchApi.profile.mouse.look.acceleration.exponent).toFixed(2); color: "#82dfc7"; font.pixelSize: 11 }
                                     }
                                     Slider {
@@ -1107,8 +1140,8 @@ ApplicationWindow {
                             Layout.fillWidth: true
 
                             SectionHeading {
-                                heading: "Touch layout"
-                                detail: "WASD virtual joystick and multi-touch action buttons. All coordinates are normalized to the Android display."
+                                heading: qsTr("Touch layout")
+                                detail: qsTr("WASD virtual joystick and multi-touch action buttons. All coordinates are normalized to the Android display.")
                             }
 
                             GlassPanel {
@@ -1117,17 +1150,17 @@ ApplicationWindow {
                                     anchors.fill: parent
                                     anchors.margins: 18
                                     spacing: 12
-                                    Eyebrow { text: "ANDROID DISPLAY" }
+                                    Eyebrow { text: qsTr("ANDROID DISPLAY") }
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        Label { text: "Width"; color: "#dce8f0"; font.pixelSize: 12 }
+                                        Label { text: qsTr("Width"); color: "#dce8f0"; font.pixelSize: 12 }
                                         TextField {
                                             text: String(wayTouchApi.profile.display.width)
                                             validator: IntValidator { bottom: 2; top: 8192 }
                                             onEditingFinished: wayTouchApi.setValue("display.width", Number(text))
                                             Layout.preferredWidth: 110
                                         }
-                                        Label { text: "Height"; color: "#dce8f0"; font.pixelSize: 12 }
+                                        Label { text: qsTr("Height"); color: "#dce8f0"; font.pixelSize: 12 }
                                         TextField {
                                             text: String(wayTouchApi.profile.display.height)
                                             validator: IntValidator { bottom: 2; top: 8192 }
@@ -1197,12 +1230,12 @@ ApplicationWindow {
                                             }
                                         }
                                     }
-                                    Eyebrow { text: "MOVEMENT JOYSTICK" }
+                                    Eyebrow { text: qsTr("MOVEMENT JOYSTICK") }
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        Label { text: "Movement keys"; color: "#dce8f0"; font.pixelSize: 11 }
+                                        Label { text: qsTr("Movement keys"); color: "#dce8f0"; font.pixelSize: 11 }
                                         ComboBox {
-                                            model: ["WASD", "Arrow keys", "Numpad"]
+                                            model: [qsTr("WASD"), qsTr("Arrow keys"), qsTr("Numpad")]
                                             currentIndex: {
                                                 const keys = wayTouchApi.profile.movement.keys
                                                 if (Number(keys.up) === 17 && Number(keys.left) === 30) return 0
@@ -1221,7 +1254,7 @@ ApplicationWindow {
                                             }
                                         }
                                         Label {
-                                            text: "8 directions with diagonal normalization"
+                                            text: qsTr("8 directions with diagonal normalization")
                                             color: "#8fa7bc"
                                             font.pixelSize: 10
                                         }
@@ -1229,7 +1262,7 @@ ApplicationWindow {
                                     }
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        Label { text: "Center X"; color: "#dce8f0"; font.pixelSize: 11 }
+                                        Label { text: qsTr("Center X"); color: "#dce8f0"; font.pixelSize: 11 }
                                         Slider {
                                             Layout.fillWidth: true
                                             from: 0; to: 1
@@ -1251,7 +1284,7 @@ ApplicationWindow {
                                     }
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        Label { text: "Center Y"; color: "#dce8f0"; font.pixelSize: 11 }
+                                        Label { text: qsTr("Center Y"); color: "#dce8f0"; font.pixelSize: 11 }
                                         Slider {
                                             Layout.fillWidth: true
                                             from: 0; to: 1
@@ -1273,7 +1306,7 @@ ApplicationWindow {
                                     }
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        Label { text: "Radius"; color: "#dce8f0"; font.pixelSize: 11 }
+                                        Label { text: qsTr("Radius"); color: "#dce8f0"; font.pixelSize: 11 }
                                         Slider {
                                             Layout.fillWidth: true
                                             from: 0.001; to: 0.5
@@ -1304,16 +1337,16 @@ ApplicationWindow {
                                     spacing: 12
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        Eyebrow { text: "ACTION BUTTONS" }
+                                        Eyebrow { text: qsTr("ACTION BUTTONS") }
                                         Item { Layout.fillWidth: true }
                                         Button {
-                                            text: "+ Add binding"
+                                            text: qsTr("+ Add binding")
                                             highlighted: true
                                             onClicked: wayTouchApi.addAction()
                                         }
                                     }
                                     Label {
-                                        text: "Each action maps one key or mouse button to a fixed virtual touch position."
+                                        text: qsTr("Each action maps one key or mouse button to a fixed virtual touch position.")
                                         color: "#8fa5ba"
                                         font.pixelSize: 11
                                         wrapMode: Text.WordWrap
@@ -1340,19 +1373,19 @@ ApplicationWindow {
                                                         Layout.fillWidth: true
                                                         TextField {
                                                             text: modelData.name
-                                                            placeholderText: "Action name"
+                                                            placeholderText: qsTr("Action name")
                                                             Layout.fillWidth: true
                                                             onEditingFinished: wayTouchApi.updateAction(index, "name", text.trim())
                                                         }
                                                         ComboBox {
-                                                            model: ["Keyboard", "Mouse"]
+                                                            model: [qsTr("Keyboard"), qsTr("Mouse")]
                                                             currentIndex: modelData.source === "mouse" ? 1 : 0
                                                             Layout.preferredWidth: 115
                                                             onActivated: function(i) { wayTouchApi.updateAction(index, "source", i === 1 ? "mouse" : "key") }
                                                         }
                                                         TextField {
                                                             text: String(modelData.code)
-                                                            placeholderText: "Code"
+                                                            placeholderText: qsTr("Code")
                                                             validator: IntValidator {
                                                                 bottom: modelData.source === "mouse" ? 272 : 0
                                                                 top: modelData.source === "mouse" ? 287 : 767
@@ -1422,8 +1455,8 @@ ApplicationWindow {
                             Layout.fillWidth: true
 
                             SectionHeading {
-                                heading: "Input devices"
-                                detail: "Stable udev links are preferred. Selected sources are grabbed exclusively while the controller is active."
+                                heading: qsTr("Input devices")
+                                detail: qsTr("Stable udev links are preferred. Selected sources are grabbed exclusively while the controller is active.")
                             }
 
                             GlassPanel {
@@ -1434,14 +1467,14 @@ ApplicationWindow {
                                     spacing: 11
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        Eyebrow { text: "DEVICE DISCOVERY" }
+                                        Eyebrow { text: qsTr("DEVICE DISCOVERY") }
                                         Item { Layout.fillWidth: true }
                                         Button {
-                                            text: "Scan devices"
+                                            text: qsTr("Scan devices")
                                             onClicked: wayTouchApi.scanInputDevices()
                                         }
                                         Button {
-                                            text: "Discover & configure"
+                                            text: qsTr("Discover & configure")
                                             highlighted: true
                                             onClicked: wayTouchApi.discoverAndApplyInputDevices()
                                         }
@@ -1464,19 +1497,19 @@ ApplicationWindow {
                                     anchors.margins: 18
                                     spacing: 18
                                     DevicePathEditor {
-                                        heading: "Keyboard devices"
+                                        heading: qsTr("Keyboard devices")
                                         role: "keyboard"
                                         paths: (wayTouchApi.profile.devices.keyboard || []).join("\n")
                                     }
                                     Rectangle { Layout.fillWidth: true; height: 1; color: "#2d4052" }
                                     DevicePathEditor {
-                                        heading: "Mouse devices"
+                                        heading: qsTr("Mouse devices")
                                         role: "mouse"
                                         paths: (wayTouchApi.profile.devices.mouse || []).join("\n")
                                     }
                                     Rectangle { Layout.fillWidth: true; height: 1; color: "#2d4052" }
                                     DevicePathEditor {
-                                        heading: "Suppress-only devices"
+                                        heading: qsTr("Suppress-only devices")
                                         role: "suppress"
                                         paths: (wayTouchApi.profile.devices.suppress || []).join("\n")
                                     }
@@ -1489,9 +1522,9 @@ ApplicationWindow {
                                     anchors.fill: parent
                                     anchors.margins: 16
                                     spacing: 7
-                                    Eyebrow { text: "IMPORTANT" }
+                                    Eyebrow { text: qsTr("IMPORTANT") }
                                     Label {
-                                        text: "Every configured device must exist and be readable. The suppress-only list blocks devices without mapping them. Avoid eventN paths when a stable by-id or by-path link exists."
+                                        text: qsTr("Every configured device must exist and be readable. The suppress-only list blocks devices without mapping them. Avoid eventN paths when a stable by-id or by-path link exists.")
                                         color: "#91a7ba"
                                         font.pixelSize: 11
                                         wrapMode: Text.WordWrap
@@ -1507,8 +1540,8 @@ ApplicationWindow {
                             Layout.fillWidth: true
 
                             SectionHeading {
-                                heading: "Diagnostics"
-                                detail: "The GUI uses the same Rust profile validator and process runtime as the command-line controller."
+                                heading: qsTr("Diagnostics")
+                                detail: qsTr("The GUI uses the same Rust profile validator and process runtime as the command-line controller.")
                             }
 
                             GlassPanel {
@@ -1520,24 +1553,24 @@ ApplicationWindow {
                                     RowLayout {
                                         Layout.fillWidth: true
                                         Button {
-                                            text: "Validate profile"
+                                            text: qsTr("Validate profile")
                                             highlighted: true
                                             onClicked: wayTouchApi.validateProfile()
                                         }
                                         Button {
-                                            text: "Check Android"
+                                            text: qsTr("Check Android")
                                             flat: true
                                             onClicked: wayTouchApi.refreshServerStatus()
                                         }
                                         Button {
-                                            text: "Test virtual mouse…"
+                                            text: qsTr("Test virtual mouse…")
                                             flat: true
                                             enabled: !wayTouchApi.controllerRunning
                                             onClicked: mouseTestDialog.open()
                                         }
                                         Item { Layout.fillWidth: true }
                                         Button {
-                                            text: "Clear log"
+                                            text: qsTr("Clear log")
                                             flat: true
                                             onClicked: wayTouchApi.clearLog()
                                         }
@@ -1567,7 +1600,7 @@ ApplicationWindow {
                                     anchors.fill: parent
                                     anchors.margins: 14
                                     spacing: 8
-                                    Eyebrow { text: "LIVE ACTIVITY" }
+                                    Eyebrow { text: qsTr("LIVE ACTIVITY") }
                                     ScrollView {
                                         Layout.fillWidth: true
                                         Layout.fillHeight: true
@@ -1592,13 +1625,13 @@ ApplicationWindow {
                         spacing: 8
                         StatusDot { dotColor: wayTouchApi.controllerRunning ? "#63d8a7" : "#627b91" }
                         Label {
-                            text: wayTouchApi.controllerState
+                            text: window.controllerStateLabel()
                             color: "#92a9bd"
                             font.pixelSize: 10
                         }
                         Item { Layout.fillWidth: true }
                         Label {
-                            text: wayTouchApi.dirty ? "UNSAVED CHANGES" : "PROFILE SAVED"
+                            text: wayTouchApi.dirty ? qsTr("UNSAVED CHANGES") : qsTr("PROFILE SAVED")
                             color: wayTouchApi.dirty ? "#e6b36d" : "#6f9b8d"
                             font.pixelSize: 9
                             font.weight: Font.Bold
@@ -1614,7 +1647,7 @@ ApplicationWindow {
 
     Dialog {
         id: mouseTestDialog
-        title: "Test virtual mouse?"
+        title: qsTr("Test virtual mouse?")
         modal: true
         standardButtons: Dialog.Ok | Dialog.Cancel
         anchors.centerIn: parent
@@ -1623,24 +1656,24 @@ ApplicationWindow {
             width: parent.width
             wrapMode: Text.WordWrap
             color: "#d9e6ef"
-            text: "This sends a small pointer movement, right-button press/release and one wheel tick to the currently focused Wayland window. Run it only when that input is safe."
+            text: qsTr("This sends a small pointer movement, right-button press/release and one wheel tick to the currently focused Wayland window. Run it only when that input is safe.")
         }
         onAccepted: wayTouchApi.testVirtualMouse()
     }
 
     FileDialog {
         id: openDialog
-        title: "Open WayTouch profile"
+        title: qsTr("Open WayTouch profile")
         fileMode: FileDialog.OpenFile
-        nameFilters: ["WayTouch profiles (*.json)", "All files (*)"]
+        nameFilters: [qsTr("WayTouch profiles") + " (*.json)", qsTr("All files") + " (*)"]
         onAccepted: wayTouchApi.loadProfile(selectedFile.toLocalFile())
     }
 
     FileDialog {
         id: saveDialog
-        title: "Save WayTouch profile as"
+        title: qsTr("Save WayTouch profile as")
         fileMode: FileDialog.SaveFile
-        nameFilters: ["WayTouch profiles (*.json)"]
+        nameFilters: [qsTr("WayTouch profiles") + " (*.json)"]
         onAccepted: wayTouchApi.saveProfileAs(selectedFile.toLocalFile())
     }
 

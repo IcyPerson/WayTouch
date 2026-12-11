@@ -35,7 +35,7 @@ export PATH
 for tool in curl sha256sum file patchelf; do
   command -v "$tool" >/dev/null 2>&1 || fail "Required AppImage build tool is missing: $tool"
 done
-for path in "$HOST" "$DEX" "$APK" "$MANIFEST" "$ROOT/assets/waytouch.svg" "$ROOT/gui/main.qml"; do
+for path in "$HOST" "$DEX" "$APK" "$MANIFEST" "$ROOT/assets/waytouch.svg" "$ROOT/gui/main.qml" "$ROOT/gui/i18n/waytouch_fa.qm"; do
   [[ -f "$path" ]] || fail "Required release input is missing: $path (run make build first)."
 done
 [[ -x "$HOST" ]] || fail "Rust host is not executable: $HOST"

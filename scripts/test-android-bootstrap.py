@@ -105,15 +105,15 @@ assert "footerButtonBottom = height - dp(16f)" in service_source
 assert "private fun showPresetPicker()" in service_source
 assert "private fun confirmApplyGamePreset(preset: String)" in service_source
 assert "private fun applyGamePreset(preset: String)" in service_source
-assert "private fun toolbarIcon(label: String): String?" in service_source
-assert 'label == "تست بازی" -> "▶"' in service_source
-assert 'label == "ذخیره" -> "✓"' in service_source
+assert "private fun toolbarIcon(action: String): String?" in service_source
+assert '"test" -> "▶"' in service_source
+assert '"save" -> "✓"' in service_source
 assert "val delta = when" in service_source
 assert 'EditorButton("fire", 0.94f, 0.42f, "mouse", 272)' in service_source
 assert 'EditorButton("aim", 0.80f, 0.42f, "mouse", 273)' in service_source
 assert 'EditorButton("skill_q", 0.78f, 0.68f, "key", 16)' in service_source
 assert 'EditorButton("item_x", 0.76f, 0.88f, "key", 45)' in service_source
-assert "چیدمان فعلی دکمه‌ها با الگوی انتخاب‌شده جایگزین می‌شود" in service_source
+assert "R.string.preset_apply_confirm" in service_source
 assert "adb shell am start -n com.waytouch.editor/.BootstrapActivity" in start_script
 assert "--es com.waytouch.editor.IPC_TOKEN" in start_script
 assert 'connection.sendall(b"PING\\n")' in start_script
@@ -230,6 +230,24 @@ assert "@style/WayTouchTheme" in manifest_text
 assert (ROOT / "android-editor/src/main/res/values/styles.xml").is_file()
 assert "dashboard_title" in (ROOT / "android-editor/src/main/res/values/strings.xml").read_text()
 assert "dashboard_title" in (ROOT / "android-editor/src/main/res/values-fa/strings.xml").read_text()
+
+# Localization contract: the editor resolves user-visible strings from
+# resources only. English and Persian string files must define the same keys,
+# and toolbar icons must be keyed by stable action identifiers so the icon
+# survives translation (localized label text no longer identifies a button).
+def _string_keys(relative_path: str) -> set:
+    resources = ET.parse(ROOT / relative_path).getroot()
+    return {node.get("name") for node in resources.findall("string")}
+
+english_keys = _string_keys("android-editor/src/main/res/values/strings.xml")
+persian_keys = _string_keys("android-editor/src/main/res/values-fa/strings.xml")
+assert english_keys == persian_keys, (
+    "values/strings.xml and values-fa/strings.xml must stay in key parity: "
+    f"en-only={sorted(english_keys - persian_keys)} fa-only={sorted(persian_keys - english_keys)}"
+)
+assert "status_radius" in english_keys and "toast_binding_set" in english_keys
+assert 'label == "تست بازی"' not in service_source, "icons must be keyed by action, not by localized label text"
+assert "private fun drawToolbarButton(canvas: Canvas, rect: RectF, action: String, label: String, color: Int)" in service_source
 
 # Product onboarding and transport-performance contracts.
 touch_injector_source = (ROOT / "android-server/src/main/kotlin/com/waytouch/Server.kt").read_text(encoding="utf-8")

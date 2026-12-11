@@ -75,7 +75,7 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
         isClickable = true
         isFocusable = true
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-        contentDescription = "ویرایشگر چیدمان WayTouch؛ ابزارها از طریق اقدامات دسترس‌پذیری قابل اجرا هستند."
+        contentDescription = context.getString(R.string.editor_content_description)
         layoutDirection = View.LAYOUT_DIRECTION_RTL
         systemUiVisibility = SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
             SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
@@ -114,7 +114,7 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
                         panY = 0f
                     }
                     rebuildPreview()
-                    selectedName = "بزرگ‌نمایی " + String.format(java.util.Locale.US, "%.2f", zoom)
+                    selectedName = context.getString(R.string.status_zoom, String.format(java.util.Locale.US, "%.2f", zoom))
                     invalidate()
                 }
                 return true
@@ -136,7 +136,12 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
     private var selectionRemoveRect = RectF()
     private var nudgeStepRect = RectF()
     private val nudgeSteps = floatArrayOf(0.001f, 0.005f, 0.01f, 0.05f)
-    private val nudgeStepLabels = arrayOf("۰٫۱٪", "۰٫۵٪", "۱٪", "۵٪")
+    private val nudgeStepLabels = arrayOf(
+        context.getString(R.string.nudge_step_0_1),
+        context.getString(R.string.nudge_step_0_5),
+        context.getString(R.string.nudge_step_1),
+        context.getString(R.string.nudge_step_5)
+    )
     private var nudgeStepIndex = 0
     private val originalLayoutJson = layout.toJson()
     private val undoHistory = mutableListOf<String>()
@@ -273,23 +278,23 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
 
     private fun undoLastChange() {
         if (undoHistory.isEmpty()) {
-            Toast.makeText(hostContext.applicationContext, "تغییری برای بازگردانی وجود ندارد.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(hostContext.applicationContext, context.getString(R.string.toast_nothing_to_undo), Toast.LENGTH_SHORT).show()
             return
         }
         redoHistory.add(layout.toJson())
         val snapshot = undoHistory.removeAt(undoHistory.lastIndex)
-        restoreLayoutSnapshot(snapshot, "بازگشت")
+        restoreLayoutSnapshot(snapshot, context.getString(R.string.toolbar_undo))
     }
 
     private fun redoLastChange() {
         if (redoHistory.isEmpty()) {
-            Toast.makeText(hostContext.applicationContext, "تغییری برای انجام دوباره وجود ندارد.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(hostContext.applicationContext, context.getString(R.string.toast_nothing_to_redo), Toast.LENGTH_SHORT).show()
             return
         }
         undoHistory.add(layout.toJson())
         if (undoHistory.size > 50) undoHistory.removeAt(0)
         val snapshot = redoHistory.removeAt(redoHistory.lastIndex)
-        restoreLayoutSnapshot(snapshot, "انجام دوباره")
+        restoreLayoutSnapshot(snapshot, context.getString(R.string.toolbar_redo))
     }
 
     private fun confirmCancel() {
@@ -298,10 +303,10 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
             return
         }
         val dialog = AlertDialog.Builder(hostContext)
-            .setTitle("تغییرات ذخیره‌نشده")
-            .setMessage("تغییراتی که ذخیره نکرده‌اید حذف شوند؟")
-            .setNegativeButton("ادامهٔ ویرایش", null)
-            .setPositiveButton("دور انداختن تغییرات") { _, _ ->
+            .setTitle(context.getString(R.string.dialog_unsaved_title))
+            .setMessage(context.getString(R.string.dialog_unsaved_message))
+            .setNegativeButton(context.getString(R.string.dialog_unsaved_keep_editing), null)
+            .setPositiveButton(context.getString(R.string.dialog_unsaved_discard)) { _, _ ->
                 callbacks.finishEditor(false, layout.toJson())
             }
             .create()
@@ -312,7 +317,7 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
 
     private fun renameSelectedControl() {
         if (selected !in layout.buttons.indices) {
-            Toast.makeText(hostContext.applicationContext, "ابتدا یک دکمه را انتخاب کنید.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(hostContext.applicationContext, context.getString(R.string.toast_select_button_first), Toast.LENGTH_SHORT).show()
             return
         }
         val button = layout.buttons[selected]
@@ -320,19 +325,19 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
             setSingleLine(true)
             setText(button.name)
             selectAll()
-            hint = "نام کنترل"
+            hint = context.getString(R.string.control_name)
         }
         AlertDialog.Builder(hostContext)
-            .setTitle("نام کنترل")
+            .setTitle(context.getString(R.string.control_name))
             .setView(editor)
-            .setNegativeButton("انصراف", null)
-            .setPositiveButton("اعمال") { _, _ ->
+            .setNegativeButton(context.getString(R.string.dialog_dismiss), null)
+            .setPositiveButton(context.getString(R.string.dialog_apply)) { _, _ ->
                 val name = editor.text.toString().trim()
                 val duplicate = layout.buttons.any { it !== button && it.name.equals(name, ignoreCase = true) }
                 if (name.isBlank() || name.codePointCount(0, name.length) > 40 || duplicate) {
                     Toast.makeText(
                         hostContext.applicationContext,
-                        "نام باید یکتا و حداکثر ۴۰ نویسه باشد.",
+                        context.getString(R.string.toast_invalid_name),
                         Toast.LENGTH_LONG
                     ).show()
                 } else if (name != button.name) {
@@ -466,30 +471,30 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
         paint.color = WayTouchDesign.TEXT
         paint.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         paint.textSize = dp(18f)
-        canvas.drawText("WayTouch · ویرایش چیدمان", dp(28f), dp(37f), paint)
+        canvas.drawText(context.getString(R.string.editor_header_title), dp(28f), dp(37f), paint)
         paint.color = WayTouchDesign.TEXT_MUTED
         paint.typeface = Typeface.DEFAULT
         paint.textSize = dp(11f)
         canvas.drawText(
-            "صفحه ${displayWidth}×${displayHeight} · برای جابه‌جایی بکشید · " +
-                "بزرگ‌نمایی با دو انگشت · " + selectedName,
+            context.getString(R.string.editor_header_summary, displayWidth, displayHeight, selectedName),
             dp(28f), dp(57f), paint
         )
 
-        drawToolbarButton(canvas, addKeyRect, "+کلید", Color.rgb(37, 117, 156))
-        drawToolbarButton(canvas, addMouseRect, "+ماوس", Color.rgb(36, 126, 108))
-        drawToolbarButton(canvas, editRect, "اتصال", Color.rgb(87, 101, 142))
-        drawToolbarButton(canvas, removeRect, "حذف", Color.rgb(143, 72, 76))
-        drawToolbarButton(canvas, moveRect, movementPresetLabel(), Color.rgb(91, 94, 112))
+        drawToolbarButton(canvas, addKeyRect, "add_key", context.getString(R.string.toolbar_add_key), Color.rgb(37, 117, 156))
+        drawToolbarButton(canvas, addMouseRect, "add_mouse", context.getString(R.string.toolbar_add_mouse), Color.rgb(36, 126, 108))
+        drawToolbarButton(canvas, editRect, "bind", context.getString(R.string.toolbar_edit_binding), Color.rgb(87, 101, 142))
+        drawToolbarButton(canvas, removeRect, "remove", context.getString(R.string.toolbar_remove), Color.rgb(143, 72, 76))
+        drawToolbarButton(canvas, moveRect, "move", movementPresetLabel(), Color.rgb(91, 94, 112))
         drawToolbarButton(
-            canvas, gridRect, if (gridEnabled) "شبکه ۰٫۵٪" else "شبکه",
+            canvas, gridRect, "grid",
+            if (gridEnabled) context.getString(R.string.toolbar_grid_on) else context.getString(R.string.toolbar_grid_off),
             if (gridEnabled) Color.rgb(25, 126, 105) else Color.rgb(65, 82, 103)
         )
-        drawToolbarButton(canvas, zoomInRect, "+", Color.rgb(43, 105, 133))
-        drawToolbarButton(canvas, zoomOutRect, "−", Color.rgb(43, 105, 133))
-        drawToolbarButton(canvas, zoomResetRect, "۱:۱", Color.rgb(79, 91, 109))
-        drawToolbarButton(canvas, renameRect, "نام", Color.rgb(104, 83, 132))
-        drawToolbarButton(canvas, movementKeysRect, "الگوها", Color.rgb(77, 105, 121))
+        drawToolbarButton(canvas, zoomInRect, "zoom_in", "+", Color.rgb(43, 105, 133))
+        drawToolbarButton(canvas, zoomOutRect, "zoom_out", "−", Color.rgb(43, 105, 133))
+        drawToolbarButton(canvas, zoomResetRect, "zoom_reset", context.getString(R.string.zoom_reset), Color.rgb(79, 91, 109))
+        drawToolbarButton(canvas, renameRect, "rename", context.getString(R.string.toolbar_rename), Color.rgb(104, 83, 132))
+        drawToolbarButton(canvas, movementKeysRect, "presets", context.getString(R.string.toolbar_presets), Color.rgb(77, 105, 121))
 
         val footerTop = height - dp(66f)
         paint.color = WayTouchDesign.PANEL
@@ -520,17 +525,17 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
         undoRect = footerButton()
         testRect = footerButton()
 
-        drawToolbarButton(canvas, saveRect, "ذخیره", WayTouchDesign.ACCENT_DARK)
-        drawToolbarButton(canvas, cancelRect, "لغو", Color.rgb(46, 66, 84))
+        drawToolbarButton(canvas, saveRect, "save", context.getString(R.string.toolbar_save), WayTouchDesign.ACCENT_DARK)
+        drawToolbarButton(canvas, cancelRect, "cancel", context.getString(R.string.toolbar_cancel), Color.rgb(46, 66, 84))
         drawToolbarButton(
-            canvas, redoRect, "جلو",
+            canvas, redoRect, "redo", context.getString(R.string.toolbar_redo),
             if (redoHistory.isEmpty()) Color.rgb(48, 58, 70) else Color.rgb(65, 94, 123)
         )
         drawToolbarButton(
-            canvas, undoRect, "بازگشت",
+            canvas, undoRect, "undo", context.getString(R.string.toolbar_undo),
             if (undoHistory.isEmpty()) Color.rgb(48, 58, 70) else Color.rgb(65, 94, 123)
         )
-        drawToolbarButton(canvas, testRect, "تست بازی", Color.rgb(37, 117, 156))
+        drawToolbarButton(canvas, testRect, "test", context.getString(R.string.toolbar_test_game), Color.rgb(37, 117, 156))
 
         // Contextual property sheet: binding, name, delete, precision and nudges
         // are visible only while a marker is selected.
@@ -567,21 +572,21 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
             )
             val actionEnabled = selected in layout.buttons.indices
             drawToolbarButton(
-                canvas, selectionBindingRect, "کلید",
+                canvas, selectionBindingRect, "bind", context.getString(R.string.toolbar_edit_binding),
                 if (actionEnabled) Color.rgb(36, 126, 108) else Color.rgb(48, 58, 70)
             )
             drawToolbarButton(
-                canvas, selectionRenameRect, "نام",
+                canvas, selectionRenameRect, "rename", context.getString(R.string.toolbar_rename),
                 if (actionEnabled) Color.rgb(87, 101, 142) else Color.rgb(48, 58, 70)
             )
             drawToolbarButton(
-                canvas, selectionRemoveRect, "حذف",
+                canvas, selectionRemoveRect, "remove", context.getString(R.string.toolbar_remove),
                 if (actionEnabled) Color.rgb(143, 72, 76) else Color.rgb(48, 58, 70)
             )
 
             val summary = when (selected) {
-                -1 -> "مرکز جوی‌استیک"
-                -2 -> "شعاع جوی‌استیک"
+                -1 -> context.getString(R.string.summary_joystick_center)
+                -2 -> context.getString(R.string.summary_joystick_radius)
                 in layout.buttons.indices -> layout.buttons[selected].name
                 else -> selectedName
             }
@@ -614,12 +619,12 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
             nudgeUpRect = nudgeRect(nudgeSize)
             nudgeDownRect = nudgeRect(nudgeSize)
             nudgeStepRect = nudgeRect(dp(62f))
-            drawToolbarButton(canvas, nudgeLeftRect, "←", Color.rgb(49, 69, 87))
-            drawToolbarButton(canvas, nudgeRightRect, "→", Color.rgb(49, 69, 87))
-            drawToolbarButton(canvas, nudgeUpRect, "↑", Color.rgb(49, 69, 87))
-            drawToolbarButton(canvas, nudgeDownRect, "↓", Color.rgb(49, 69, 87))
+            drawToolbarButton(canvas, nudgeLeftRect, "nudge_left", "←", Color.rgb(49, 69, 87))
+            drawToolbarButton(canvas, nudgeRightRect, "nudge_right", "→", Color.rgb(49, 69, 87))
+            drawToolbarButton(canvas, nudgeUpRect, "nudge_up", "↑", Color.rgb(49, 69, 87))
+            drawToolbarButton(canvas, nudgeDownRect, "nudge_down", "↓", Color.rgb(49, 69, 87))
             drawToolbarButton(
-                canvas, nudgeStepRect, nudgeStepLabels[nudgeStepIndex],
+                canvas, nudgeStepRect, "nudge_step", nudgeStepLabels[nudgeStepIndex],
                 Color.rgb(34, 113, 111)
             )
         } else {
@@ -740,7 +745,7 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
             panY = 0f
         }
         rebuildPreview()
-        selectedName = "بزرگ‌نمایی " + String.format(java.util.Locale.US, "%.2f", zoom)
+        selectedName = context.getString(R.string.status_zoom, String.format(java.util.Locale.US, "%.2f", zoom))
         invalidate()
     }
 
@@ -749,31 +754,31 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
         panX = 0f
         panY = 0f
         rebuildPreview()
-        selectedName = "بزرگ‌نمایی ۱:۱"
+        selectedName = context.getString(R.string.status_zoom_reset)
         invalidate()
     }
 
-    private fun toolbarIcon(label: String): String? = when {
-        label.startsWith("+کلید") -> "⌨"
-        label.startsWith("+ماوس") -> "◉"
-        label == "اتصال" -> "↔"
-        label == "حذف" -> "×"
-        label.startsWith("شبکه") -> "▦"
-        label == "۱:۱" -> "⌖"
-        label == "نام" -> "✎"
-        label == "الگوها" -> "▣"
-        label == "ذخیره" -> "✓"
-        label == "لغو" -> "×"
-        label == "جلو" -> "↪"
-        label == "بازگشت" -> "↶"
-        label == "تست بازی" -> "▶"
+    private fun toolbarIcon(action: String): String? = when (action) {
+        "add_key" -> "⌨"
+        "add_mouse" -> "◉"
+        "bind" -> "↔"
+        "remove" -> "×"
+        "grid" -> "▦"
+        "zoom_reset" -> "⌖"
+        "rename" -> "✎"
+        "presets" -> "▣"
+        "save" -> "✓"
+        "cancel" -> "×"
+        "redo" -> "↪"
+        "undo" -> "↶"
+        "test" -> "▶"
         else -> null
     }
 
-    private fun drawToolbarButton(canvas: Canvas, rect: RectF, label: String, color: Int) {
+    private fun drawToolbarButton(canvas: Canvas, rect: RectF, action: String, label: String, color: Int) {
         paint.color = color
         canvas.drawRoundRect(rect, dp(9f), dp(9f), paint)
-        val icon = toolbarIcon(label)
+        val icon = toolbarIcon(action)
         if (icon == null || rect.height() < dp(34f)) {
             drawCentered(canvas, label, rect, Color.WHITE)
             return
@@ -789,7 +794,7 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
         )
         paint.textSize = dp(8.5f)
         paint.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        val caption = if (label == "تست بازی") "تست" else label
+        val caption = if (action == "test") context.getString(R.string.toolbar_test_game_short) else label
         val fitted = android.text.TextUtils.ellipsize(
             caption, android.text.TextPaint(paint), rect.width() - dp(4f),
             android.text.TextUtils.TruncateAt.END
@@ -822,14 +827,14 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
         paint.color = Color.WHITE
         paint.textSize = dp(18f)
         paint.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        canvas.drawText("انتخاب کلید یا دکمهٔ ماوس", modal.left + dp(22f), modal.top + dp(34f), paint)
+        canvas.drawText(context.getString(R.string.picker_title), modal.left + dp(22f), modal.top + dp(34f), paint)
 
         pickerCloseRect = RectF(modal.right - dp(108f), modal.top + dp(12f),
             modal.right - dp(16f), modal.top + dp(48f))
         pickerSearchRect = RectF(modal.left + dp(18f), modal.top + dp(12f),
             modal.left + dp(128f), modal.top + dp(48f))
-        drawToolbarButton(canvas, pickerCloseRect, "بستن", Color.rgb(73, 83, 98))
-        drawToolbarButton(canvas, pickerSearchRect, "جست‌وجو", Color.rgb(44, 104, 118))
+        drawToolbarButton(canvas, pickerCloseRect, "picker_close", context.getString(R.string.picker_close), Color.rgb(73, 83, 98))
+        drawToolbarButton(canvas, pickerSearchRect, "picker_search", context.getString(R.string.picker_search), Color.rgb(44, 104, 118))
 
         val columns = if (modal.width() < dp(500f)) 3 else 4
         val gap = dp(8f)
@@ -863,7 +868,7 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
             canvas.drawRoundRect(rect, dp(10f), dp(10f), paint)
             drawCentered(
                 canvas,
-                option.label + if (taken) " · استفاده‌شده" else "",
+                if (taken) context.getString(R.string.picker_option_used, option.label) else option.label,
                 rect,
                 if (taken) Color.rgb(125, 134, 145) else Color.WHITE
             )
@@ -872,16 +877,16 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
         pickerPreviousRect = RectF(modal.left + dp(20f), navTop, modal.left + dp(110f), modal.bottom - dp(10f))
         pickerNextRect = RectF(modal.right - dp(110f), navTop, modal.right - dp(20f), modal.bottom - dp(10f))
         drawToolbarButton(
-            canvas, pickerPreviousRect, "‹",
+            canvas, pickerPreviousRect, "page_previous", "‹",
             if (pickerPage > 0) Color.rgb(49, 88, 122) else Color.rgb(48, 54, 63)
         )
         drawToolbarButton(
-            canvas, pickerNextRect, "›",
+            canvas, pickerNextRect, "page_next", "›",
             if (pickerPage < pageCount - 1) Color.rgb(49, 88, 122) else Color.rgb(48, 54, 63)
         )
         paint.color = Color.rgb(190, 208, 222)
         paint.textSize = dp(12f)
-        val pageLabel = "صفحه " + (pickerPage + 1) + "/" + pageCount + " · " + pickerOptions.size + " ورودی"
+        val pageLabel = context.getString(R.string.picker_page_label, pickerPage + 1, pageCount, pickerOptions.size)
         canvas.drawText(pageLabel, modal.centerX() - paint.measureText(pageLabel) / 2f, navTop + dp(25f), paint)
     }
 
@@ -910,16 +915,20 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
     }
 
     private fun movementPresetLabel(): String = when (movementPresetIndex()) {
-        0 -> "WASD"
-        1 -> "جهت‌ها"
-        2 -> "صفحه‌کلید عددی"
-        else -> "سفارشی"
+        0 -> context.getString(R.string.movement_preset_wasd)
+        1 -> context.getString(R.string.movement_preset_arrows)
+        2 -> context.getString(R.string.movement_preset_numpad)
+        else -> context.getString(R.string.movement_preset_custom)
     }
 
     private fun showPresetPicker() {
-        val choices = arrayOf("الگوی تیراندازی (FPS)", "الگوی MOBA", "تنظیم دستی کلیدهای حرکت")
+        val choices = arrayOf(
+            context.getString(R.string.preset_fps),
+            context.getString(R.string.preset_moba),
+            context.getString(R.string.preset_custom_movement)
+        )
         AlertDialog.Builder(hostContext)
-            .setTitle("الگوهای آماده")
+            .setTitle(context.getString(R.string.preset_picker_title))
             .setItems(choices) { _, which ->
                 when (which) {
                     0 -> confirmApplyGamePreset("FPS")
@@ -927,7 +936,7 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
                     2 -> editMovementKeys()
                 }
             }
-            .setNegativeButton("بستن", null)
+            .setNegativeButton(context.getString(R.string.picker_close), null)
             .create()
             .also {
                 it.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
@@ -936,12 +945,12 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
     }
 
     private fun confirmApplyGamePreset(preset: String) {
-        val title = if (preset == "FPS") "الگوی تیراندازی (FPS)" else "الگوی MOBA"
+        val title = if (preset == "FPS") context.getString(R.string.preset_applied_fps) else context.getString(R.string.preset_applied_moba)
         AlertDialog.Builder(hostContext)
             .setTitle(title)
-            .setMessage("چیدمان فعلی دکمه‌ها با الگوی انتخاب‌شده جایگزین می‌شود. این تغییر با بازگشت قابل لغو است.")
-            .setNegativeButton("انصراف", null)
-            .setPositiveButton("اعمال الگو") { _, _ -> applyGamePreset(preset) }
+            .setMessage(context.getString(R.string.preset_apply_confirm))
+            .setNegativeButton(context.getString(R.string.dialog_dismiss), null)
+            .setPositiveButton(context.getString(R.string.preset_apply)) { _, _ -> applyGamePreset(preset) }
             .create()
             .also {
                 it.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
@@ -985,11 +994,11 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
         }
         layout.buttons.addAll(controls)
         selected = Int.MIN_VALUE
-        selectedName = if (preset == "FPS") "الگوی FPS" else "الگوی MOBA"
+        selectedName = if (preset == "FPS") context.getString(R.string.preset_applied_fps) else context.getString(R.string.preset_applied_moba)
         invalidate()
         Toast.makeText(
             hostContext.applicationContext,
-            "الگوی $preset اعمال شد؛ برای ثبت نهایی ذخیره کنید.",
+            context.getString(R.string.toast_preset_applied, preset),
             Toast.LENGTH_LONG
         ).show()
     }
@@ -1015,7 +1024,12 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20f).toInt(), dp(8f).toInt(), dp(20f).toInt(), dp(8f).toInt())
         }
-        val labels = listOf("بالا", "چپ", "پایین", "راست")
+        val labels = listOf(
+            context.getString(R.string.movement_key_up),
+            context.getString(R.string.movement_key_left),
+            context.getString(R.string.movement_key_down),
+            context.getString(R.string.movement_key_right)
+        )
         val spinners = currentCodes.mapIndexed { index, code ->
             val row = LinearLayout(hostContext).apply {
                 orientation = LinearLayout.VERTICAL
@@ -1034,17 +1048,17 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
             spinner
         }
         AlertDialog.Builder(hostContext)
-            .setTitle("کلیدهای دلخواه حرکت")
+            .setTitle(context.getString(R.string.movement_keys_title))
             .setView(container)
-            .setNegativeButton("انصراف", null)
-            .setPositiveButton("اعمال") { _, _ ->
+            .setNegativeButton(context.getString(R.string.dialog_dismiss), null)
+            .setPositiveButton(context.getString(R.string.dialog_apply)) { _, _ ->
                 val codes = spinners.map { options[it.selectedItemPosition].code }
                 val duplicate = codes.toSet().size != 4
                 val conflict = layout.buttons.any { it.source == "key" && it.code in codes }
                 if (duplicate || conflict) {
                     Toast.makeText(
                         hostContext.applicationContext,
-                        "چهار کلید باید متفاوت باشند و با دکمه‌های عملیاتی تداخل نداشته باشند.",
+                        context.getString(R.string.toast_movement_keys_invalid),
                         Toast.LENGTH_LONG
                     ).show()
                 } else {
@@ -1053,7 +1067,7 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
                     layout.leftKey = codes[1]
                     layout.downKey = codes[2]
                     layout.rightKey = codes[3]
-                    selectedName = "کلیدهای حرکت سفارشی"
+                    selectedName = context.getString(R.string.movement_preset_custom)
                     invalidate()
                 }
             }
@@ -1075,7 +1089,7 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
         if (layout.buttons.any { it.source == "key" && it.code in codes }) {
             Toast.makeText(
                 hostContext.applicationContext,
-                "این کلید در یکی از دکمه‌ها استفاده شده است؛ ابتدا Binding آن را تغییر دهید.",
+                context.getString(R.string.toast_movement_key_taken),
                 Toast.LENGTH_LONG
             ).show()
             return
@@ -1093,7 +1107,7 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
         val options = if (source == "key") keyOptions else mouseOptions
         val option = options.firstOrNull { !triggerTaken(it) }
         if (option == null) {
-            Toast.makeText(hostContext.applicationContext, "ورودی آزاد دیگری برای این نوع وجود ندارد.", Toast.LENGTH_LONG).show()
+            Toast.makeText(hostContext.applicationContext, context.getString(R.string.toast_no_free_trigger), Toast.LENGTH_LONG).show()
             return
         }
         var suffix = layout.buttons.size + 1
@@ -1108,14 +1122,14 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
         invalidate()
         Toast.makeText(
             hostContext.applicationContext,
-            "کنترل ${option.label} اضافه شد؛ برای تغییر ورودی آن Edit را بزنید.",
+            context.getString(R.string.toast_control_added, option.label),
             Toast.LENGTH_SHORT
         ).show()
     }
 
     private fun removeSelectedControl() {
         if (selected !in layout.buttons.indices) {
-            Toast.makeText(hostContext.applicationContext, "ابتدا یک دکمه را انتخاب کنید.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(hostContext.applicationContext, context.getString(R.string.toast_select_button_first), Toast.LENGTH_SHORT).show()
             return
         }
         pushUndo()
@@ -1123,12 +1137,12 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
         selected = Int.MIN_VALUE
         selectedName = "—"
         invalidate()
-        Toast.makeText(hostContext.applicationContext, "${removed.name} حذف شد.", Toast.LENGTH_SHORT).show()
+        Toast.makeText(hostContext.applicationContext, context.getString(R.string.toast_control_removed, removed.name), Toast.LENGTH_SHORT).show()
     }
 
     private fun openTriggerPicker() {
         if (selected !in layout.buttons.indices) {
-            Toast.makeText(hostContext.applicationContext, "ابتدا دکمه‌ای را روی صفحه انتخاب کنید.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(hostContext.applicationContext, context.getString(R.string.toast_select_marker_first), Toast.LENGTH_SHORT).show()
             return
         }
         pickerAllOptions = (keyOptions + mouseOptions).filter { !triggerTaken(it, selected) }
@@ -1141,19 +1155,19 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
     private fun searchTriggerOptions() {
         val query = EditText(hostContext).apply {
             setSingleLine(true)
-            hint = "مثلاً F5 یا SPACE"
+            hint = context.getString(R.string.search_hint)
             setPadding(dp(16f).toInt(), dp(8f).toInt(), dp(16f).toInt(), dp(8f).toInt())
         }
         AlertDialog.Builder(hostContext)
-            .setTitle("جست‌وجوی کلید یا دکمه")
+            .setTitle(context.getString(R.string.search_dialog_title))
             .setView(query)
-            .setNegativeButton("بستن", null)
-            .setNeutralButton("پاک کردن") { _, _ ->
+            .setNegativeButton(context.getString(R.string.picker_close), null)
+            .setNeutralButton(context.getString(R.string.search_clear)) { _, _ ->
                 pickerOptions = pickerAllOptions
                 pickerPage = 0
                 invalidate()
             }
-            .setPositiveButton("جست‌وجو") { _, _ ->
+            .setPositiveButton(context.getString(R.string.picker_search)) { _, _ ->
                 val term = query.text.toString().trim()
                 pickerOptions = if (term.isEmpty()) {
                     pickerAllOptions
@@ -1177,7 +1191,7 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
         if (selected !in layout.buttons.indices || index !in pickerOptions.indices) return
         val option = pickerOptions[index]
         if (triggerTaken(option, selected)) {
-            Toast.makeText(hostContext.applicationContext, "این ورودی قبلاً استفاده شده است.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(hostContext.applicationContext, context.getString(R.string.toast_trigger_taken), Toast.LENGTH_SHORT).show()
             return
         }
         val button = layout.buttons[selected]
@@ -1189,7 +1203,7 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
         invalidate()
         Toast.makeText(
             hostContext.applicationContext,
-            "ورودی ${button.name} روی ${option.label} تنظیم شد.",
+            context.getString(R.string.toast_binding_set, button.name, option.label),
             Toast.LENGTH_SHORT
         ).show()
     }
@@ -1225,28 +1239,28 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
         super.onInitializeAccessibilityNodeInfo(info)
         info.className = "com.waytouch.editor.LayoutEditorView"
         info.contentDescription = if (selected == Int.MIN_VALUE) {
-            "ویرایشگر چیدمان بازی. برای دسترسی به ابزارها، اقدامات سفارشی را باز کنید."
+            context.getString(R.string.a11y_editor_hint)
         } else {
-            "کنترل انتخاب‌شده: " + selectedName + ". برای حرکت از اقدامات جهت‌دار استفاده کنید."
+            context.getString(R.string.a11y_selected_control, selectedName)
         }
         info.isClickable = true
-        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_ADD_KEY, "افزودن کلید"))
-        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_ADD_MOUSE, "افزودن دکمهٔ ماوس"))
-        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_EDIT_BINDING, "تغییر اتصال کلید"))
-        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_RENAME, "تغییر نام کنترل"))
-        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_DELETE, "حذف کنترل انتخاب‌شده"))
-        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_SELECT_NEXT, "انتخاب کنترل بعدی"))
-        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_MOVE_LEFT, "حرکت به چپ"))
-        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_MOVE_RIGHT, "حرکت به راست"))
-        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_MOVE_UP, "حرکت به بالا"))
-        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_MOVE_DOWN, "حرکت به پایین"))
-        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_UNDO, "بازگشت"))
-        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_REDO, "انجام دوباره"))
-        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_ZOOM_IN, "بزرگ‌نمایی"))
-        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_ZOOM_OUT, "کوچک‌نمایی"))
-        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_SAVE, "ذخیرهٔ چیدمان"))
-        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_CANCEL, "بستن ویرایشگر"))
-        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_TEST, "آزمایش در بازی"))
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_ADD_KEY, context.getString(R.string.a11y_add_key)))
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_ADD_MOUSE, context.getString(R.string.a11y_add_mouse)))
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_EDIT_BINDING, context.getString(R.string.a11y_edit_binding)))
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_RENAME, context.getString(R.string.a11y_rename)))
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_DELETE, context.getString(R.string.a11y_delete)))
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_SELECT_NEXT, context.getString(R.string.a11y_select_next)))
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_MOVE_LEFT, context.getString(R.string.a11y_move_left)))
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_MOVE_RIGHT, context.getString(R.string.a11y_move_right)))
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_MOVE_UP, context.getString(R.string.a11y_move_up)))
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_MOVE_DOWN, context.getString(R.string.a11y_move_down)))
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_UNDO, context.getString(R.string.toolbar_undo)))
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_REDO, context.getString(R.string.toolbar_redo)))
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_ZOOM_IN, context.getString(R.string.a11y_zoom_in)))
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_ZOOM_OUT, context.getString(R.string.a11y_zoom_out)))
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_SAVE, context.getString(R.string.a11y_save)))
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_CANCEL, context.getString(R.string.a11y_close)))
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(ACTION_TEST, context.getString(R.string.a11y_test)))
     }
 
     override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
@@ -1290,10 +1304,10 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
             else -> Int.MIN_VALUE
         }
         selectedName = when (selected) {
-            -1 -> "مرکز جوی‌استیک"
-            -2 -> "شعاع جوی‌استیک"
+            -1 -> context.getString(R.string.summary_joystick_center)
+            -2 -> context.getString(R.string.summary_joystick_radius)
             in layout.buttons.indices -> layout.buttons[selected].name
-            else -> "بدون انتخاب"
+            else -> context.getString(R.string.summary_no_selection)
         }
     }
 
@@ -1344,8 +1358,8 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
                     snapGuideX = null
                     snapGuideY = null
                     selectedName = when (selected) {
-                        -1 -> "مرکز جوی‌استیک"
-                        -2 -> "شعاع جوی‌استیک"
+                        -1 -> context.getString(R.string.summary_joystick_center)
+                        -2 -> context.getString(R.string.summary_joystick_radius)
                         in layout.buttons.indices -> (
                             layout.buttons[selected].name + " · " +
                                 triggerLabel(layout.buttons[selected].source, layout.buttons[selected].code)
@@ -1434,7 +1448,7 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
                     gridEnabled = !gridEnabled
                     Toast.makeText(
                         hostContext.applicationContext,
-                        if (gridEnabled) "شبکهٔ ۰٫۵٪ فعال شد." else "شبکهٔ دقت غیرفعال شد.",
+                        if (gridEnabled) context.getString(R.string.toast_grid_enabled) else context.getString(R.string.toast_grid_disabled),
                         Toast.LENGTH_SHORT
                     ).show()
                     invalidate()
@@ -1463,8 +1477,8 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
                 snapGuideY = null
                 Log.i(TAG, "Selected marker=" + selected)
                 selectedName = when (selected) {
-                    -1 -> "مرکز جوی‌استیک"
-                    -2 -> "شعاع جوی‌استیک"
+                    -1 -> context.getString(R.string.summary_joystick_center)
+                    -2 -> context.getString(R.string.summary_joystick_radius)
                     in layout.buttons.indices -> (
                         layout.buttons[selected].name + " · " +
                             triggerLabel(layout.buttons[selected].source, layout.buttons[selected].code)
@@ -1476,7 +1490,7 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
                 lastPanY = event.y
                 dragging = selected != Int.MIN_VALUE
                 if (dragging) pushUndo()
-                if (panning) selectedName = "جابجایی نقشه · بزرگ‌نمایی " + String.format(java.util.Locale.US, "%.2f", zoom)
+                if (panning) selectedName = context.getString(R.string.status_map_panning, String.format(java.util.Locale.US, "%.2f", zoom))
                 // Do not jump the selected marker to the finger-down point.
                 // Position only changes after an actual drag or a nudge.
                 invalidate()
@@ -1613,7 +1627,7 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
             selected == -1 -> {
                 layout.centerX = nx
                 layout.centerY = ny
-                selectedName = "مرکز · x=" + String.format(java.util.Locale.US, "%.3f", nx) + " y=" + String.format(java.util.Locale.US, "%.3f", ny)
+                selectedName = context.getString(R.string.status_center_xy, String.format(java.util.Locale.US, "%.3f", nx), String.format(java.util.Locale.US, "%.3f", ny))
             }
             selected == -2 -> {
                 val centerX = preview.left + layout.centerX * preview.width()
@@ -1622,13 +1636,13 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
                 val dy = y - centerY
                 val minDimension = min(preview.width(), preview.height()).coerceAtLeast(1f)
                 layout.radius = (sqrt(dx * dx + dy * dy) / minDimension).coerceIn(0.01f, 0.5f)
-                selectedName = "شعاع · " + String.format(java.util.Locale.US, "%.3f", layout.radius)
+                selectedName = context.getString(R.string.status_radius, String.format(java.util.Locale.US, "%.3f", layout.radius))
             }
             selected in layout.buttons.indices -> {
                 layout.buttons[selected].x = nx
                 layout.buttons[selected].y = ny
                 val button = layout.buttons[selected]
-                selectedName = button.name + " · x=" + String.format(java.util.Locale.US, "%.3f", nx) + " y=" + String.format(java.util.Locale.US, "%.3f", ny)
+                selectedName = context.getString(R.string.status_button_xy, button.name, String.format(java.util.Locale.US, "%.3f", nx), String.format(java.util.Locale.US, "%.3f", ny))
             }
         }
     }
@@ -1636,7 +1650,7 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
     private fun nudgeSelected(dx: Int, dy: Int) {
         val step = nudgeSteps[nudgeStepIndex]
         if (selected !in layout.buttons.indices && selected != -1 && selected != -2) {
-            Toast.makeText(hostContext.applicationContext, "ابتدا یک کنترل را انتخاب کنید.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(hostContext.applicationContext, context.getString(R.string.toast_select_control_first), Toast.LENGTH_SHORT).show()
             return
         }
         pushUndo()
@@ -1644,7 +1658,7 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
             selected == -1 -> {
                 layout.centerX = (layout.centerX + dx * step).coerceIn(0f, 1f)
                 layout.centerY = (layout.centerY + dy * step).coerceIn(0f, 1f)
-                selectedName = "مرکز · x=" + String.format(java.util.Locale.US, "%.3f", layout.centerX) + " y=" + String.format(java.util.Locale.US, "%.3f", layout.centerY)
+                selectedName = context.getString(R.string.status_center_xy, String.format(java.util.Locale.US, "%.3f", layout.centerX), String.format(java.util.Locale.US, "%.3f", layout.centerY))
             }
             selected == -2 -> {
                 val delta = when {
@@ -1653,15 +1667,15 @@ internal class LayoutEditorView(private val hostContext: Context, private val ca
                     else -> 0f
                 }
                 layout.radius = (layout.radius + delta).coerceIn(0.01f, 0.5f)
-                selectedName = "شعاع · " + String.format(java.util.Locale.US, "%.3f", layout.radius)
+                selectedName = context.getString(R.string.status_radius, String.format(java.util.Locale.US, "%.3f", layout.radius))
             }
             selected in layout.buttons.indices -> {
                 val button = layout.buttons[selected]
                 button.x = (button.x + dx * step).coerceIn(0f, 1f)
                 button.y = (button.y + dy * step).coerceIn(0f, 1f)
-                selectedName = button.name + " · x=" + String.format(java.util.Locale.US, "%.3f", button.x) + " y=" + String.format(java.util.Locale.US, "%.3f", button.y)
+                selectedName = context.getString(R.string.status_button_xy, button.name, String.format(java.util.Locale.US, "%.3f", button.x), String.format(java.util.Locale.US, "%.3f", button.y))
             }
-            else -> Toast.makeText(hostContext.applicationContext, "ابتدا یک کنترل را انتخاب کنید.", Toast.LENGTH_SHORT).show()
+            else -> Toast.makeText(hostContext.applicationContext, context.getString(R.string.toast_select_control_first), Toast.LENGTH_SHORT).show()
         }
         invalidate()
     }
