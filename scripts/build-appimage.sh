@@ -71,7 +71,7 @@ log "Fetching checksum-pinned AppImage tooling"
 download_pinned "$APPIMAGETOOL_URL" "$APPIMAGETOOL" "$APPIMAGETOOL_SHA256"
 download_pinned "$RUNTIME_URL" "$RUNTIME" "$RUNTIME_SHA256"
 
-VERSION="$($PYTHON" - "$MANIFEST" <<'PY'
+VERSION="$("$PYTHON" - "$MANIFEST" <<'PY'
 import re, sys
 from pathlib import Path
 text = Path(sys.argv[1]).read_text(encoding="utf-8")
@@ -164,7 +164,7 @@ QT_QPA_PLATFORM=offscreen \
 log "Packing AppImage"
 rm -f "$OUTPUT"
 ARCH=x86_64 VERSION="$VERSION" APPIMAGETOOL_RUNTIME_FILE="$RUNTIME" \
-APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGETOOL" "$APPDIR" "$OUTPUT"
+  APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGETOOL" "$APPDIR" "$OUTPUT"
 chmod 0755 "$OUTPUT"
 file "$OUTPUT" | grep -q 'ELF 64-bit' || fail "Generated file is not an x86_64 AppImage."
 
