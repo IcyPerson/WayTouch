@@ -35,7 +35,7 @@ export PATH
 for tool in curl sha256sum file patchelf; do
   command -v "$tool" >/dev/null 2>&1 || fail "Required AppImage build tool is missing: $tool"
 done
-for path in "$HOST" "$DEX" "$APK" "$MANIFEST" "$ROOT/assets/waytouch.svg" "$ROOT/gui/main.qml"; do
+for path in "$HOST" "$DEX" "$APK" "$MANIFEST" "$ROOT/assets/waytouch.svg" "$ROOT/gui/main.qml" "$ROOT/gui/i18n/waytouch_fa.qm"; do
   [[ -f "$path" ]] || fail "Required release input is missing: $path (run make build first)."
 done
 [[ -x "$HOST" ]] || fail "Rust host is not executable: $HOST"
@@ -71,7 +71,7 @@ log "Fetching checksum-pinned AppImage tooling"
 download_pinned "$APPIMAGETOOL_URL" "$APPIMAGETOOL" "$APPIMAGETOOL_SHA256"
 download_pinned "$RUNTIME_URL" "$RUNTIME" "$RUNTIME_SHA256"
 
-VERSION="$("$PYTHON" - "$MANIFEST" <<'PY'
+VERSION="$($PYTHON" - "$MANIFEST" <<'PY'
 import re, sys
 from pathlib import Path
 text = Path(sys.argv[1]).read_text(encoding="utf-8")
@@ -164,7 +164,7 @@ QT_QPA_PLATFORM=offscreen \
 log "Packing AppImage"
 rm -f "$OUTPUT"
 ARCH=x86_64 VERSION="$VERSION" APPIMAGETOOL_RUNTIME_FILE="$RUNTIME" \
-  APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGETOOL" "$APPDIR" "$OUTPUT"
+APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGETOOL" "$APPDIR" "$OUTPUT"
 chmod 0755 "$OUTPUT"
 file "$OUTPUT" | grep -q 'ELF 64-bit' || fail "Generated file is not an x86_64 AppImage."
 
