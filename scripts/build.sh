@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Surface the failing command and line as a GitHub Actions annotation so a
 # red check explains itself on the PR page instead of only in the raw log.
-trap 'echo "::error::scripts/build.sh failed at line $LINENO running: $BASH_COMMAND"' >&2' ERR
+trap 'echo "::error::scripts/build.sh failed at line $LINENO running: $BASH_COMMAND" >&2' ERR
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=build-versions.sh
