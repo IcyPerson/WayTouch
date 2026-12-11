@@ -50,6 +50,18 @@ All notable user-facing and reliability changes will be recorded here.
 - Include the generated Android resource symbol class in the editor DEX set.
 - Extend Android regression checks for onboarding, diagnostic redaction, adaptive UI and transport heartbeat contracts.
 
+### Localization
+- The desktop app and the Android editor are fully localized in English and Persian. Every user-visible string in `gui/main.qml` (`qsTr`) and `gui/waytouch.py` (`tr`) is translatable, and the fullscreen Android editor resolves all of its strings from resources (`values/strings.xml` + `values-fa/strings.xml` in enforced key parity).
+- The desktop app follows the system locale (`WAYTOUCH_UI_LANG` overrides it for testing) and mirrors the whole workspace layout for right-to-left languages such as Persian.
+- Controller and server state identifiers stay English on the wire; they are translated at display time only, so the state machine and protocols are untouched.
+- Ships a complete Persian catalog (`gui/i18n/waytouch_fa.ts`, 250 messages). `scripts/build.sh` compiles it with `pyside6-lrelease` and gates it on `gui/test_i18n.py`; `scripts/build-appimage.sh` requires the compiled catalog as a release input, and the `.qm` is a gitignored build artifact.
+- Toolbar icons are keyed by stable action identifiers instead of localized label text, so icons survive translation.
+
+### Support and legal infrastructure
+- Structured bug-report and feature-request issue templates, with Discussions and SECURITY.md contact links and blank issues disabled.
+- SECURITY.md: supported-version policy, private reporting path, and what counts as a security issue.
+- NOTICE.md: third-party dependency inventory for the Rust host, the Qt/PySide6 desktop app and the Android components.
+
 ### Compatibility
 - No changes to the WTCH touch-frame, WTM3 mouse-frame, layout JSON or IPC authentication wire formats.
 - Profile JSON keeps its numeric wire representation; saved files additionally record `schema_version`, and named input codes (for example `KEY_SPACE`) are accepted alongside numeric ones.

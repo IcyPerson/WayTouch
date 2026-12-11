@@ -33,8 +33,8 @@ You also need Git, curl, unzip, zip, make, a C build toolchain, and Android SDK 
 3. Set ANDROID_HOME (or ANDROID_SDK_ROOT) to your SDK directory, then install the exact SDK packages:
 
    ```bash
-   sdkmanager --install \\
-     'platforms;android-37.0' \\
+   sdkmanager --install \
+     'platforms;android-37.0' \
      'build-tools;36.0.0'
    ```
 
@@ -111,6 +111,14 @@ Normal builds create a local debug key and are not release builds. Release APK s
 
 Never commit a keystore, signing password, token, or .env file. Do not place release signing secrets in pull-request CI.
 
+## Translations
+
+- Desktop strings are marked with qsTr() in gui/main.qml and tr() in gui/waytouch.py. To add or update a language, extract the catalog with `pyside6-lupdate gui/main.qml gui/waytouch.py -ts gui/i18n/waytouch_<lang>.ts`, translate it, and commit the .ts file; scripts/build.sh compiles it to a .qm with pyside6-lrelease (the .qm is a gitignored build artifact, never committed).
+- Android strings live in android-editor/src/main/res/values/strings.xml (English) and android-editor/src/main/res/values-fa/strings.xml (Persian). Both files must define exactly the same keys; scripts/test-android-bootstrap.py fails the build on any drift.
+- Use positional placeholders (%1$s, %1, {}) rather than word order, and never concatenate translated fragments at runtime.
+- Controller and server state identifiers stay English on the wire and in log matching; they are translated at display time only.
+- Verify a catalog with `QT_QPA_PLATFORM=offscreen WAYTOUCH_UI_LANG=<lang> python3 gui/test_i18n.py` (currently fa): it checks completeness, source/catalog sync, runtime translation, and right-to-left layout mirroring.
+
 ## Pull request checklist
 
 - Keep changes scoped to the component being modified.
@@ -118,3 +126,4 @@ Never commit a keystore, signing password, token, or .env file. Do not place rel
 - Add or update regression tests for behavior changes.
 - Note any device/game tests that were run, or explain why they were not applicable.
 - Update the README or relevant documentation when a command, dependency, protocol, or developer workflow changes.
+- For new user-visible strings, follow the translation rules above so no language falls behind.
