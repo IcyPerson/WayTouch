@@ -95,7 +95,12 @@ echo "[6/7] Checking Qt 6 / Material interface"
 # artifact (gitignored) like the Rust and DEX outputs.
 LRELEASE="$(dirname "$(command -v "$PYTHON_BIN")")/pyside6-lrelease"
 if [[ ! -x "$LRELEASE" ]]; then
-  LRELEASE="$($PYTHON_BIN" -c 'import PySide6, pathlib; print(pathlib.Path(PySide6.__file__).parent / "Qt" / "libexec" / "pyside6-lrelease")')"
+  for candidate in "$HOME"/.local/bin/pyside6-lrelease /usr/local/bin/pyside6-lrelease /usr/bin/pyside6-lrelease; do
+    if [[ -x "$candidate" ]]; then
+      LRELEASE="$candidate"
+      break
+    fi
+  done
 fi
 [[ -x "$LRELEASE" ]] || { echo "Missing tool: pyside6-lrelease (expected next to $PYTHON_BIN or inside the PySide6 package)" >&2; exit 1; }
 "$LRELEASE" "$ROOT/gui/i18n/waytouch_fa.ts" -qm "$ROOT/gui/i18n/waytouch_fa.qm"
