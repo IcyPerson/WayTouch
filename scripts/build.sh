@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Surface the failing command and line as a GitHub Actions annotation so a
 # red check explains itself on the PR page instead of only in the raw log.
-trap 'echo "::error::scripts/build.sh failed at line $LINENO running: $BASH_COMMAND" >&2' ERR
+trap 'echo "::error::scripts/build.sh failed at line $LINENO running: $BASH_COMMAND"' >&2' ERR
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=build-versions.sh
@@ -87,12 +87,24 @@ java -cp "$R8_JAR" com.android.tools.r8.D8 --min-api 28 --lib "$ANDROID_JAR" \
 
 echo "[6/7] Checking Qt 6 / Material interface"
 "$PYTHON_BIN" -c 'import PySide6; print(PySide6.__version__)'
-"$PYTHON_BIN" -m py_compile "$ROOT/gui/waytouch.py" "$ROOT/gui/test_qml.py" "$ROOT/gui/test_backend_live.py" "$ROOT/gui/test_backend_conflict.py" "$ROOT/gui/test_controller_state.py" "$ROOT/gui/test_profile_shapes.py" "$ROOT/scripts/test-input-pipeline.py" "$ROOT/scripts/test-android-bootstrap.py" "$ROOT/scripts/test-touchdrag-stress.py"
+"$PYTHON_BIN" -m py_compile "$ROOT/gui/waytouch.py" "$ROOT/gui/test_qml.py" "$ROOT/gui/test_i18n.py" "$ROOT/gui/test_backend_live.py" "$ROOT/gui/test_backend_conflict.py" "$ROOT/gui/test_controller_state.py" "$ROOT/gui/test_profile_shapes.py" "$ROOT/scripts/test-input-pipeline.py" "$ROOT/scripts/test-android-bootstrap.py" "$ROOT/scripts/test-touchdrag-stress.py"
 "$PYTHON_BIN" "$ROOT/scripts/test-android-bootstrap.py"
+
+# Compile the Persian translation catalog. The .qm is required by the i18n
+# regression check below and by scripts/build-appimage.sh, and is a build
+# artifact (gitignored) like the Rust and DEX outputs.
+LRELEASE="$(dirname "$(command -v "$PYTHON_BIN")")/pyside6-lrelease"
+if [[ ! -x "$LRELEASE" ]]; then
+  LRELEASE="$($PYTHON_BIN" -c 'import PySide6, pathlib; print(pathlib.Path(PySide6.__file__).parent / "Qt" / "libexec" / "pyside6-lrelease")')"
+fi
+[[ -x "$LRELEASE" ]] || { echo "Missing tool: pyside6-lrelease (expected next to $PYTHON_BIN or inside the PySide6 package)" >&2; exit 1; }
+"$LRELEASE" "$ROOT/gui/i18n/waytouch_fa.ts" -qm "$ROOT/gui/i18n/waytouch_fa.qm"
+
 QT_QPA_PLATFORM=offscreen "$PYTHON_BIN" "$ROOT/gui/test_qml.py"
 QT_QPA_PLATFORM=offscreen "$PYTHON_BIN" "$ROOT/gui/test_backend_conflict.py"
 QT_QPA_PLATFORM=offscreen "$PYTHON_BIN" "$ROOT/gui/test_controller_state.py"
 QT_QPA_PLATFORM=offscreen "$PYTHON_BIN" "$ROOT/gui/test_profile_shapes.py"
+QT_QPA_PLATFORM=offscreen WAYTOUCH_UI_LANG=fa "$PYTHON_BIN" "$ROOT/gui/test_i18n.py"
 bash -n "$ROOT/scripts/start-server.sh" "$ROOT/scripts/waytouch-gui" "$ROOT/scripts/install-desktop.sh" "$ROOT/scripts/build-android-editor.sh" "$ROOT/scripts/install-android-editor.sh" "$ROOT/scripts/install-release.sh" "$ROOT/scripts/install-from-release.sh" "$ROOT/scripts/build-appimage.sh" "$ROOT/AppImage/AppRun" "$ROOT/scripts/release.sh" "$ROOT/scripts/install-kotlin.sh" "$ROOT/scripts/setup-dev.sh" "$ROOT/scripts/doctor.sh" "$ROOT/scripts/setup-input-permissions.sh"
 
 echo "[7/7] Building the Android notification layout editor APK"
