@@ -130,6 +130,7 @@ class FakeAdb:
         self.available = True
         self.packages: dict[str, dict[str, object]] = {}
         self.apk_versions: dict[str, str] = {}
+        self.apk_hashes: dict[str, str] = {}
         self.install_output: str | None = None
         self.install_fails = False
         self.commands: list[list[str]] = []
@@ -160,6 +161,11 @@ class FakeAdb:
             if package in self.packages:
                 return subprocess.CompletedProcess(command, 0, f"package:/data/app/{package}/base.apk\n", "")
             return subprocess.CompletedProcess(command, 1, "", "")
+        if args[:2] == ["shell", "sha256sum"]:
+            package = args[2].strip("'").split("/")[-2]
+            if package in self.apk_hashes:
+                return subprocess.CompletedProcess(command, 0, f"{self.apk_hashes[package]}  {args[2]}\n", "")
+            return subprocess.CompletedProcess(command, 1, "", "No such file\n")
         if args[:1] == ["install"]:
             self.install_count += 1
             if self.install_fails:
@@ -172,6 +178,7 @@ class FakeAdb:
                 "version_name": version,
                 "version_code": 7,
             }
+            self.apk_hashes["com.waytouch.editor"] = sha(Path(apk_path).read_bytes())
             return subprocess.CompletedProcess(command, 0, "Performing Streamed Install\nSuccess\n", "")
         return subprocess.CompletedProcess(command, 0, "OK\n", "")
 
@@ -686,6 +693,7 @@ class ReleaseManagerTestCase(unittest.TestCase):
         self.assertTrue(state.ok)
         # Already installed same version -> no adb install call
         self.adb.packages[rm.PACKAGE_NAME] = {"version_name": "2.4.0", "version_code": 7}
+        self.adb.apk_hashes[rm.PACKAGE_NAME] = sha(state.apk.read_bytes())
         result = manager.sync_android_editor(state, launch=False)
         self.assertEqual(result["status"], "up-to-date")
         self.assertEqual(self.adb.install_count, 0)
@@ -745,6 +753,41 @@ class ReleaseManagerTestCase(unittest.TestCase):
         self.assertEqual(state.android["signing_mode"], "debug")
         self.assertTrue(state.android["testing_build"])
         self.assertIn("debug-signed", state.android["message"].lower())
+
+    def test_republished_same_version_replaces_cached_components(self) -> None:
+        build_release(self.fetcher, "2.4.0", signing_mode="debug")
+        self.manager().ensure_latest(install_android=False)
+        build_release(self.fetcher, "2.4.0", signing_mode="release")
+        state = self.manager().ensure_latest(install_android=False)
+        self.assertTrue(state.ok, state.message)
+        self.assertEqual(state.source, "remote")
+        self.assertEqual(state.apk.name, rm.APK_RELEASE_ASSET)
+        self.assertEqual(sha(state.apk.read_bytes()), state.manifest.component_sha256("android_editor"))
+        self.assertTrue(self.manager().load_cached_state().ok)
+
+    def test_same_version_apk_is_skipped_only_when_identical(self) -> None:
+        build_release(self.fetcher, "2.4.0")
+        manager = self.manager()
+        state = manager.ensure_latest(install_android=False)
+        self.adb.apk_versions["*"] = "2.4.0"
+        self.assertEqual(manager.install_apk(state.apk, "2.4.0", "release")["status"], "installed")
+        self.assertEqual(manager.install_apk(state.apk, "2.4.0", "release")["status"], "up-to-date")
+        self.assertEqual(self.adb.install_count, 1)
+        self.adb.apk_hashes[rm.PACKAGE_NAME] = "0" * 64
+        self.assertEqual(manager.install_apk(state.apk, "2.4.0", "release")["status"], "installed")
+        self.assertEqual(self.adb.install_count, 2)
+
+    def test_same_version_with_other_signer_reports_conflict(self) -> None:
+        build_release(self.fetcher, "2.4.0")
+        manager = self.manager()
+        state = manager.ensure_latest(install_android=False)
+        self.adb.packages[rm.PACKAGE_NAME] = {"version_name": "2.4.0", "version_code": 7}
+        self.adb.apk_hashes[rm.PACKAGE_NAME] = "0" * 64
+        self.adb.install_fails = True
+        self.adb.install_output = "Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: signatures do not match]"
+        with self.assertRaises(rm.SignatureConflictError):
+            manager.install_apk(state.apk, "2.4.0", "release")
+        self.assertFalse([c for c in self.adb.commands if "uninstall" in c])
 
     def test_profile_and_settings_preserved_during_upgrade(self) -> None:
         config = self.tmp / "config"

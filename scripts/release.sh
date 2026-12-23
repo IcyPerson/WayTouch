@@ -2,7 +2,8 @@
 set -Eeuo pipefail
 
 # WayTouch one-command release publisher.
-# Creates a version bump commit (AndroidManifest.xml + Cargo.toml + Cargo.lock),
+# Creates a version bump commit (AndroidManifest.xml + Cargo.toml + Cargo.lock +
+# gui/release_manager.py),
 # an annotated vX.Y.Z tag, atomically pushes both, then watches
 # .github/workflows/release.yml until the public GitHub Release exists.
 
@@ -86,11 +87,13 @@ cd "$ROOT"
 MANIFEST='android-editor/src/main/AndroidManifest.xml'
 CARGO_MANIFEST='rust-host/Cargo.toml'
 CARGO_LOCK='rust-host/Cargo.lock'
+RELEASE_MANAGER='gui/release_manager.py'
 RELEASE_WORKFLOW='.github/workflows/release.yml'
 
 [[ -f "$MANIFEST" ]] || fail "Android manifest not found: $MANIFEST"
 [[ -f "$CARGO_MANIFEST" ]] || fail "Cargo manifest not found: $CARGO_MANIFEST"
 [[ -f "$CARGO_LOCK" ]] || fail "Cargo lockfile not found: $CARGO_LOCK"
+[[ -f "$RELEASE_MANAGER" ]] || fail "Release manager not found: $RELEASE_MANAGER"
 [[ -f "$RELEASE_WORKFLOW" ]] || fail "Release workflow not found: $RELEASE_WORKFLOW"
 grep -Eq "tags:[[:space:]]*$|-[[:space:]]+'v\*'" "$RELEASE_WORKFLOW" || \
   fail 'The Release workflow does not appear to have the v* tag trigger.'
@@ -150,6 +153,18 @@ PY
 )" || fail 'Could not read the current Cargo package version.'
 [[ "$CARGO_CURRENT_VERSION" == "$MANIFEST_VERSION" ]] || \
   fail "Version drift: AndroidManifest.xml says $MANIFEST_VERSION but $CARGO_MANIFEST says $CARGO_CURRENT_VERSION. Align them first (scripts/doctor.sh reports this too)."
+MANAGER_VERSION="$(python3 - "$RELEASE_MANAGER" <<'PY'
+import re, sys
+from pathlib import Path
+text = Path(sys.argv[1]).read_text(encoding='utf-8')
+match = re.search(r'^__version__\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"', text, re.MULTILINE)
+if not match:
+    raise SystemExit('Could not read __version__ from the release manager')
+print(match.group(1))
+PY
+)" || fail 'Could not read the current release manager version.'
+[[ "$MANAGER_VERSION" == "$MANIFEST_VERSION" ]] || \
+  fail "Version drift: AndroidManifest.xml says $MANIFEST_VERSION but $RELEASE_MANAGER says $MANAGER_VERSION. Align them first."
 
 BASE_VERSION="$MANIFEST_VERSION"
 if [[ -n "$LATEST_TAG" ]]; then
@@ -213,7 +228,7 @@ printf '  Branch:          %s\n' "$BRANCH"
 printf '  Previous tag:    %s\n' "${LATEST_TAG:-none (first tagged release)}"
 printf '  New tag:         %s\n' "$TAG"
 printf '  Android version: %s -> %s (versionCode %s -> %s)\n' "$MANIFEST_VERSION" "$VERSION" "$CURRENT_CODE" "$NEXT_CODE"
-printf '  Updated files:   %s, %s, %s\n' "$MANIFEST" "$CARGO_MANIFEST" "$CARGO_LOCK"
+printf '  Updated files:   %s, %s, %s, %s\n' "$MANIFEST" "$CARGO_MANIFEST" "$CARGO_LOCK" "$RELEASE_MANAGER"
 printf '  Local build:     %s\n' "$( [[ "$SKIP_BUILD" -eq 1 ]] && echo skipped || echo enabled)"
 printf '  Wait for release:%s\n' "$( [[ "$WAIT_FOR_RELEASE" -eq 1 ]] && echo ' yes' || echo ' no')"
 
@@ -222,14 +237,15 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
   exit 0
 fi
 
-log "Updating the product version to $VERSION (manifest + Cargo.toml + Cargo.lock)"
-python3 - "$MANIFEST" "$CARGO_MANIFEST" "$CARGO_LOCK" "$VERSION" "$NEXT_CODE" <<'PY'
+log "Updating the product version to $VERSION (manifest + Cargo.toml + Cargo.lock + release manager)"
+python3 - "$MANIFEST" "$CARGO_MANIFEST" "$CARGO_LOCK" "$VERSION" "$NEXT_CODE" "$RELEASE_MANAGER" <<'PY'
 import re
 import sys
 from pathlib import Path
 
 manifest, cargo_manifest, cargo_lock = (Path(argument) for argument in sys.argv[1:4])
 version, code = sys.argv[4], sys.argv[5]
+release_manager = Path(sys.argv[6])
 
 # Android manifest: exactly one versionCode and one stable versionName.
 text = manifest.read_text(encoding='utf-8')
@@ -258,9 +274,20 @@ text, count_lock = lock_pattern.subn(rf'\g<1>{version}\g<2>', text, count=1)
 if count_lock != 1:
     raise SystemExit('Expected exactly one waytouch-host entry in Cargo.lock')
 cargo_lock.write_text(text, encoding='utf-8')
+
+# AppImage bootstrapper: the module-level __version__ constant only.
+# MINIMUM_APPIMAGE_VERSION is a compatibility floor and must not follow releases.
+text = release_manager.read_text(encoding='utf-8')
+text, count_manager = re.subn(
+    r'(^__version__\s*=\s*")[0-9]+\.[0-9]+\.[0-9]+(")',
+    rf'\g<1>{version}\g<2>', text, count=1, flags=re.MULTILINE,
+)
+if count_manager != 1:
+    raise SystemExit('Expected exactly one __version__ line in the release manager')
+release_manager.write_text(text, encoding='utf-8')
 PY
 
-VERSION_FILES=("$MANIFEST" "$CARGO_MANIFEST" "$CARGO_LOCK")
+VERSION_FILES=("$MANIFEST" "$CARGO_MANIFEST" "$CARGO_LOCK" "$RELEASE_MANAGER")
 
 log "Validating version synchronization (Cargo.toml == Cargo.lock == AndroidManifest.xml == gui/release_manager.py == $TAG)"
 if ! python3 "$ROOT/scripts/check-version-sync.py" --tag "$TAG"; then

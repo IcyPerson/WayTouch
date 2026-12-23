@@ -30,6 +30,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import socket
 import stat
@@ -1409,7 +1410,15 @@ class ReleaseManager:
                 existing_manifest, existing_problems = self.verify_release_dir(
                     target, expected_version=version
                 )
-                if existing_manifest is not None and not existing_problems:
+                # A self-consistent directory is not necessarily this release:
+                # a re-published tag keeps the version but changes the hashes.
+                # Reuse it only when its manifest is byte-for-byte the new one
+                # (its files were just verified against that manifest).
+                if (
+                    existing_manifest is not None
+                    and not existing_problems
+                    and (target / MANIFEST_ASSET).read_bytes() == manifest_bytes
+                ):
                     shutil.rmtree(stage, ignore_errors=True)
                     return target
                 replaced = self.paths.releases / f".replaced-{version}-{os.getpid()}-{time.time_ns()}"
@@ -1622,6 +1631,26 @@ class ReleaseManager:
             "installed": True,
         }
 
+    def installed_apk_sha256(self, package: str = PACKAGE_NAME) -> str | None:
+        """Return the SHA-256 of the installed base APK, or None if unreadable."""
+        result = self._adb("shell", "pm", "path", package, timeout=10.0)
+        if result.returncode != 0:
+            return None
+        paths = [
+            line.strip()[len("package:"):]
+            for line in result.stdout.splitlines()
+            if line.strip().startswith("package:")
+        ]
+        base = [path for path in paths if path.endswith("/base.apk")] or paths
+        if len(base) != 1:
+            return None
+        # adb joins arguments into a device-side shell command line.
+        digest = self._adb("shell", "sha256sum", shlex.quote(base[0]), timeout=30.0)
+        fields = digest.stdout.split()
+        if digest.returncode != 0 or not fields or not _is_sha256(fields[0]):
+            return None
+        return fields[0]
+
     def apk_signing_mode(self, apk: Path, declared: str = "") -> str:
         """Return 'release' or 'debug' without ever guessing a debug APK is release."""
         if declared in ("release", "debug"):
@@ -1707,7 +1736,14 @@ class ReleaseManager:
             )
         current = self.android_package_info(package)
         result["installed_version"] = current["version_name"] if current else ""
-        if current and current.get("version_name") == expected_version:
+        # versionName alone cannot tell a debug build from a release build of
+        # the same version. Skip only when the installed bytes (and therefore
+        # the signer) are identical; otherwise let Android check the signature.
+        if (
+            current
+            and current.get("version_name") == expected_version
+            and self.installed_apk_sha256(package) == sha256_file(apk)
+        ):
             result["status"] = "up-to-date"
             result["message"] = f"{package} {expected_version} is already installed."
             return result
@@ -2228,7 +2264,7 @@ def build_parser() -> argparse.ArgumentParser:
     install.add_argument("--signing-mode", choices=("release", "debug"), help="Declared signing mode")
     install.add_argument("--package", default=PACKAGE_NAME)
     install.add_argument("--no-launch", action="store_true")
-    install.add_argument("--if-needed", action="store_true", help="Only install when the installed version differs (default)")
+    install.add_argument("--if-needed", action="store_true", help="Only install when the installed APK differs (default)")
     install.add_argument("--defer", action="store_true", help="Exit 0 when no ADB device is connected")
     install.add_argument("--json", action="store_true")
     install.set_defaults(func=_cmd_install_apk)

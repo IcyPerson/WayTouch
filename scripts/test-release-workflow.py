@@ -12,7 +12,10 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -201,6 +204,68 @@ class ReleaseWorkflowConsistencyTest(unittest.TestCase):
         self.assertIn("jobs", parsed)
         self.assertIn("build", parsed["jobs"])
         self.assertIn("workflow_dispatch", parsed.get("on", parsed.get(True, {})))
+
+
+class ReleaseScriptBumpTest(unittest.TestCase):
+    """Run the real release.sh against a throwaway repository and fake gh."""
+
+    VERSION_FILES = (
+        "android-editor/src/main/AndroidManifest.xml",
+        "rust-host/Cargo.toml",
+        "rust-host/Cargo.lock",
+        "gui/release_manager.py",
+    )
+
+    def test_patch_minor_and_major_keep_every_version_in_sync(self) -> None:
+        current = version_sync.read_cargo_toml_version(ROOT)
+        major, minor, patch = map(int, current.split("."))
+        expected = {
+            "patch": f"{major}.{minor}.{patch + 1}",
+            "minor": f"{major}.{minor + 1}.0",
+            "major": f"{major + 1}.0.0",
+        }
+        for bump, version in expected.items():
+            with self.subTest(bump=bump), tempfile.TemporaryDirectory() as tmp:
+                repo, remote, tools = Path(tmp) / "repo", Path(tmp) / "remote.git", Path(tmp) / "bin"
+                for name in (
+                    *self.VERSION_FILES,
+                    ".github/workflows/release.yml",
+                    "scripts/release.sh",
+                    "scripts/version_sync.py",
+                    "scripts/check-version-sync.py",
+                ):
+                    (repo / name).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(ROOT / name, repo / name)
+                (repo / ".gitignore").write_text("__pycache__/\n")
+                tools.mkdir()
+                gh = tools / "gh"
+                gh.write_text('#!/bin/sh\n[ "$1" = repo ] && echo IcyPerson/WayTouch\nexit 0\n')
+                gh.chmod(0o755)
+                env = {k: v for k, v in os.environ.items() if not k.startswith(("WAYTOUCH_", "GIT_"))}
+                env.update(
+                    PATH=f"{tools}{os.pathsep}{env['PATH']}",
+                    GIT_CONFIG_GLOBAL=os.devnull,
+                    GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.com",
+                    GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.com",
+                )
+
+                def run(*command: str) -> subprocess.CompletedProcess[str]:
+                    result = subprocess.run(command, cwd=repo, env=env, capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    return result
+
+                run("git", "init", "-q", "--bare", str(remote))
+                run("git", "init", "-q")
+                run("git", "checkout", "-q", "-b", "main")
+                run("git", "add", "-A")
+                run("git", "commit", "-qm", "base")
+                run("git", "remote", "add", "origin", str(remote))
+                run("git", "push", "-q", "origin", "main")
+                run("bash", "scripts/release.sh", bump, "--skip-build", "--no-wait")
+                self.assertEqual(version_sync.read_release_manager_version(repo), version)
+                ok, errors, _ = version_sync.validate_versions(repo, tag=f"v{version}")
+                self.assertTrue(ok, errors)
+                self.assertEqual(run("git", "status", "--porcelain").stdout, "")
 
 
 class ReleaseManifestGenerationTest(unittest.TestCase):

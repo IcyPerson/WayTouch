@@ -4,6 +4,11 @@ All notable user-facing and reliability changes will be recorded here.
 
 ## Unreleased — Unified release manager, AppImage bootstrapper & automatic GitHub releases
 
+### Release blockers fixed
+- `scripts/release.sh` now bumps `__version__` in `gui/release_manager.py` together with the other version files, so `patch`/`minor`/`major` pass the version-sync check.
+- A re-published release with the same version now replaces the cached components unless the cached manifest is byte-identical.
+- The editor APK is reported up to date only when the installed `base.apk` has the same SHA-256; otherwise `adb install -r` runs and Android enforces the signing key.
+
 ### AppImage as a smart bootstrapper
 - `WayTouch-x86_64.AppImage` is now a lightweight GUI/bootstrapper. The Rust Host, Android Server DEX and Android Editor APK are no longer embedded; the Qt runtime and Python runtime remain packaged inside the AppImage. `scripts/build-appimage.sh` no longer copies runtime payloads into `AppDir`.
 - New stdlib-only `gui/release_manager.py` (used by the GUI off-thread, and exposed as `waytouch.bin --release-manager …` for bundled scripts): queries the official `IcyPerson/WayTouch` GitHub Releases API, accepts only published stable `vX.Y.Z` releases (rejects drafts/prereleases), validates repository/tag/asset URLs and sizes, downloads `release-manifest.json` + `SHA256SUMS`, verifies every component against the manifest and checksum file, resumes `.part` downloads, and verifies size, SHA-256, DEX magic, APK ZIP/DEX structure, ELF `x86_64` and `waytouch-host --version` before anything is executed.
