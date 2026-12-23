@@ -2,7 +2,16 @@
 set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-DEX="$ROOT/android-server/build/dex/classes.dex"
+HELPER="$ROOT/scripts/waytouch-python"
+RUNTIME_VERSION="development"
+[[ -x "$HELPER" ]] || { echo "WayTouch runtime helper is missing: $HELPER" >&2; exit 1; }
+DEX="$("$HELPER" resolve-dex --ensure)" || {
+  echo "Could not resolve a verified Android server DEX from the active release runtime or development build." >&2
+  exit 1
+}
+case "$DEX" in
+  */waytouch/releases/*) RUNTIME_VERSION="$(basename "$(dirname "$DEX")")" ;;
+esac
 REMOTE_DEX="/data/local/tmp/waytouch-server.dex"
 REMOTE_LOG="/data/local/tmp/waytouch.log"
 REMOTE_LAYOUT="/data/local/tmp/waytouch-layout.json"
@@ -16,10 +25,11 @@ LOCAL_TOKEN="$STATE_HOME/waytouch/ipc-token"
 
 [[ -f "$DEX" ]] || { echo "Android server DEX is missing: $DEX" >&2; exit 1; }
 [[ -f "$PROFILE_FILE" ]] || { echo "Default profile is missing: $PROFILE_FILE" >&2; exit 1; }
+[[ -x "$HELPER" ]] || { echo "WayTouch runtime helper is missing: $HELPER" >&2; exit 1; }
 mkdir -p "$(dirname "$LOCAL_LAYOUT")"
 command -v adb >/dev/null || { echo "adb is not installed" >&2; exit 1; }
 command -v openssl >/dev/null || { echo "openssl is required to generate a session token" >&2; exit 1; }
-command -v python3 >/dev/null || { echo "python3 is required for layout migration" >&2; exit 1; }
+echo "WayTouch runtime release: $RUNTIME_VERSION (DEX: $DEX)"
 adb get-state >/dev/null 2>&1 || {
   echo "No ADB device. Start Waydroid, then run: waydroid adb connect" >&2
   exit 1
@@ -49,34 +59,7 @@ adb push "$DEX" "$REMOTE_DEX" >/dev/null
 # Prepare the profile-derived default layout on every startup. If the existing
 # Android file is corrupt, the server backs it up and the authenticated SEED
 # request below restores this validated default without overwriting healthy edits.
-python3 - "$PROFILE_FILE" "$LOCAL_LAYOUT" <<'PYLAYOUT'
-import json
-import sys
-with open(sys.argv[1], encoding="utf-8") as source:
-    profile = json.load(source)
-layout = {
-    "movement": {
-        "center": profile["movement"]["center"],
-        "radius": profile["movement"]["radius"],
-        "keys": profile["movement"]["keys"],
-    },
-    "buttons": [
-        {
-            "name": item["name"],
-            "position": item["position"],
-            "source": item["source"],
-            "code": item["code"],
-        }
-        for item in profile.get("buttons", [])
-    ],
-}
-envelope = {
-    "revision": int(profile.get("layout_revision", 0)),
-    "layout": layout,
-}
-with open(sys.argv[2], "w", encoding="utf-8") as output:
-    json.dump(envelope, output, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
-PYLAYOUT
+"$HELPER" layout-envelope "$PROFILE_FILE" "$LOCAL_LAYOUT"
 if ! adb shell "test -f $REMOTE_LAYOUT" >/dev/null 2>&1; then
   adb push "$LOCAL_LAYOUT" "$REMOTE_LAYOUT" >/dev/null
 fi
@@ -137,6 +120,14 @@ if ! grep -q "WTCH_MOUSE_READY port=27186" <<<"$server_log"; then
   exit 1
 fi
 
+# Install or upgrade the APK belonging to the active release only when the
+# installed version differs. Signature conflicts never uninstall user data.
+if [[ -x "$ROOT/scripts/install-android-editor.sh" ]]; then
+  bash "$ROOT/scripts/install-android-editor.sh" --if-needed || {
+    echo "WayTouch Editor APK could not be installed or upgraded safely." >&2
+    exit 1
+  }
+fi
 # BootstrapActivity is exported but protected by android.permission.DUMP
 # (available to adb shell). It forwards the token to the private EditorService,
 # keeping UI and notification actions on the app's own UID.
@@ -152,22 +143,7 @@ fi
 
 cursor_ready=0
 for _ in {1..20}; do
-  if python3 - "$LOCAL_TOKEN" <<'PYCURSOR'
-import socket
-import sys
-token = open(sys.argv[1], encoding="ascii").read().strip()
-with socket.create_connection(("127.0.0.1", 27185), timeout=0.4) as connection:
-    connection.settimeout(0.4)
-    connection.sendall(("AUTH " + token + "\n").encode("ascii"))
-    with connection.makefile("r", encoding="ascii") as reader:
-        if reader.readline().strip() != "OK AUTH":
-            raise SystemExit("cursor authentication failed")
-        # The health probe is deliberately a one-shot connection. PING must
-        # return PONG without acquiring the exclusive persistent cursor slot.
-        connection.sendall(b"PING\n")
-        if reader.readline().strip() != "PONG":
-            raise SystemExit("cursor PING health check failed")
-PYCURSOR
+  if "$HELPER" probe-channel 127.0.0.1 27185 "$LOCAL_TOKEN" 2>/dev/null
   then
     cursor_ready=1
     break
@@ -182,23 +158,7 @@ echo "WTCH_CURSOR_READY port=27185 authenticated=true"
 
 mouse_ready=0
 for _ in {1..20}; do
-  if python3 - "$LOCAL_TOKEN" <<'PYMOUSE'
-import math
-import socket
-import sys
-token = open(sys.argv[1], encoding="ascii").read().strip()
-with socket.create_connection(("127.0.0.1", 27186), timeout=0.5) as connection:
-    connection.settimeout(0.5)
-    connection.sendall(("AUTH " + token + "\n").encode("ascii"))
-    with connection.makefile("r", encoding="ascii") as reader:
-        if reader.readline().strip() != "OK AUTH":
-            raise SystemExit("mouse authentication failed")
-        # PING is a read-only health command and never enters the controller's
-        # persistent mouse-event stream or competes for its exclusive slot.
-        connection.sendall(b"PING\n")
-        if reader.readline().strip() != "PONG":
-            raise SystemExit("mouse channel PING health check failed")
-PYMOUSE
+  if "$HELPER" probe-channel 127.0.0.1 27186 "$LOCAL_TOKEN" 2>/dev/null
   then
     mouse_ready=1
     break
@@ -214,68 +174,9 @@ echo "WTCH_MOUSE_HEALTH_OK port=27186 ack=true"
 # Upgrade old position-only Android layouts in place. The Android coordinates
 # remain authoritative; binding metadata is joined by stable action name from
 # the validated Linux profile. Never replace a custom/unmatched action silently.
-python3 - "$PROFILE_FILE" "$LOCAL_LAYOUT" "$LOCAL_TOKEN" <<'PY'
-import json
-import socket
-import sys
-import time
-
-profile = json.load(open(sys.argv[1], encoding="utf-8"))
-default_envelope = json.load(open(sys.argv[2], encoding="utf-8"))
-token = open(sys.argv[3], encoding="ascii").read().strip()
-address = ("127.0.0.1", 27184)
-
-def request(command):
-    with socket.create_connection(address, timeout=1.5) as connection:
-        connection.settimeout(1.5)
-        connection.sendall(("AUTH " + token + "\n").encode("ascii"))
-        with connection.makefile("r", encoding="utf-8") as reader:
-            if reader.readline().strip() != "OK AUTH":
-                raise SystemExit("Android rejected layout IPC authentication")
-            connection.sendall((command + "\n").encode("utf-8"))
-            return reader.readline().strip()
-
-raw = request("GET")
-if raw == "NONE":
-    default_payload = json.dumps(default_envelope["layout"], ensure_ascii=False,
-                                 separators=(",", ":"), allow_nan=False)
-    seeded = request("SEED " + default_payload)
-    if not seeded.startswith("OK "):
-        raise SystemExit("Could not recover an empty/corrupt Android layout: " + seeded)
-    print("Corrupt or missing Android layout recovered from validated default profile: " + seeded)
-    raw = request("GET")
-if not raw or raw.startswith("ERR"):
-    raise SystemExit("Could not read Android layout for schema migration: " + raw)
-envelope = json.loads(raw)
-layout = envelope["layout"]
-movement = layout["movement"]
-buttons = layout["buttons"]
-local_buttons = {item["name"]: item for item in profile.get("buttons", [])}
-needs_migration = (
-    "keys" not in movement
-    or movement.get("keys") != profile["movement"]["keys"]
-    or any("source" not in item or "code" not in item for item in buttons)
-)
-if not needs_migration:
-    print("Android layout schema and movement keys are current; revision=" + str(envelope["revision"]))
-else:
-    # Keep Android's existing positions and any existing custom bindings. Only
-    # fill missing source/code metadata for action names known to the profile.
-    movement["keys"] = dict(profile["movement"]["keys"])
-    for item in buttons:
-        local = local_buttons.get(item["name"])
-        if local is not None and ("source" not in item or "code" not in item):
-            item["source"] = local["source"]
-            item["code"] = int(local["code"])
-    current = int(envelope["revision"])
-    next_revision = max(current + 1, time.time_ns() // 1_000_000)
-    payload = json.dumps(layout, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
-    reply = request(f"SYNC {current} {next_revision} {payload}")
-    if not reply.startswith("OK "):
-        raise SystemExit("Android layout migration failed: " + reply)
-    print("Android movement/binding schema migrated; all existing control coordinates and custom bindings preserved: " + reply)
-PY
+"$HELPER" migrate-layout "$PROFILE_FILE" "$LOCAL_LAYOUT" "$LOCAL_TOKEN"
 
 printf "%s\n" "$server_log"
 echo "[6/6] Android IPC authenticated; local token stored at $LOCAL_TOKEN"
+echo "WTCH_RUNTIME version=$RUNTIME_VERSION source=$DEX"
 echo "WayTouch ready: authenticated WTCH v2 touch (27183), Layout (27184), Cursor (27185) and Mouse (27186)."

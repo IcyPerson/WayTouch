@@ -118,8 +118,14 @@ assert 'EditorButton("item_x", 0.76f, 0.88f, "key", 45)' in service_source
 assert "R.string.preset_apply_confirm" in service_source
 assert "adb shell am start -n com.waytouch.editor/.BootstrapActivity" in start_script
 assert "--es com.waytouch.editor.IPC_TOKEN" in start_script
-assert 'connection.sendall(b"PING\\n")' in start_script
-assert 'reader.readline().strip() != "PONG"' in start_script
+# Health probes moved into the stdlib release-manager CLI (bundled runtime);
+# the wire contract (AUTH -> OK AUTH -> PING -> PONG) is unchanged.
+release_manager_source = (ROOT / "gui/release_manager.py").read_text(encoding="utf-8")
+assert 'connection.sendall(("AUTH " + token + "\\n").encode("ascii"))' in release_manager_source
+assert 'connection.sendall(b"PING\\n")' in release_manager_source
+assert 'reader.readline().strip() != "PONG"' in release_manager_source
+assert 'probe-channel 127.0.0.1 27185' in start_script
+assert 'probe-channel 127.0.0.1 27186' in start_script
 assert "WTCH_MOUSE_HEALTH_OK" in start_script
 assert "adb shell am start-foreground-service -n com.waytouch.editor/.EditorService" not in start_script
 assert 'setDisplayId", Int::class.javaPrimitiveType' in touch_server

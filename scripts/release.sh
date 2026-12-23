@@ -262,6 +262,12 @@ PY
 
 VERSION_FILES=("$MANIFEST" "$CARGO_MANIFEST" "$CARGO_LOCK")
 
+log "Validating version synchronization (Cargo.toml == Cargo.lock == AndroidManifest.xml == gui/release_manager.py == $TAG)"
+if ! python3 "$ROOT/scripts/check-version-sync.py" --tag "$TAG"; then
+  git restore --worktree -- "${VERSION_FILES[@]}"
+  fail 'Version synchronization failed. Version changes were reverted; no commit or tag was created.'
+fi
+
 if [[ "$SKIP_BUILD" -eq 0 ]]; then
   command -v make >/dev/null 2>&1 || {
     git restore --worktree -- "${VERSION_FILES[@]}"

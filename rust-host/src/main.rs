@@ -1612,6 +1612,7 @@ fn print_usage() {
     eprintln!("  waytouch-host multitouch-max-test <x> <y>");
     eprintln!("  waytouch-host disconnect-test <x> <y>");
     eprintln!("  waytouch-host protocol-info");
+    eprintln!("  waytouch-host --version");
     eprintln!("  waytouch-host uinput-test   (moves pointer slightly and tests buttons/scroll)");
     eprintln!(
         "  waytouch-host bench [ms]    (simulated input scheduling benchmark, no devices needed)"
@@ -1675,6 +1676,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!(
                 "WayTouch protocol: WTCH v2 touch (10 pointers); mouse is forwarded through the host uinput virtual device"
             );
+            Ok(())
+        }
+        Some("--version") | Some("version") if args.len() == 1 => {
+            println!("waytouch-host {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
         _ => {

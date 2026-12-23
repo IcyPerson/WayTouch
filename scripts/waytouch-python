@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Reuse the AppImage's bundled Python runtime for release-manager CLI helpers.
+# In a source checkout this falls back to the project virtualenv / python3.
+set -euo pipefail
+ROOT="${WAYTOUCH_ROOT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)}"
+export WAYTOUCH_DEV_ROOT="${WAYTOUCH_DEV_ROOT:-$ROOT}"
+if [[ -n "${WAYTOUCH_BUNDLED_PYTHON:-}" && -x "${WAYTOUCH_BUNDLED_PYTHON}" ]]; then
+  exec "$WAYTOUCH_BUNDLED_PYTHON" --release-manager "$@"
+fi
+PYTHON_BIN="${PYTHON:-}"
+if [[ -z "$PYTHON_BIN" && -x "$ROOT/.venv/bin/python" ]]; then
+  PYTHON_BIN="$ROOT/.venv/bin/python"
+fi
+PYTHON_BIN="${PYTHON_BIN:-python3}"
+exec "$PYTHON_BIN" "$ROOT/gui/release_manager.py" "$@"

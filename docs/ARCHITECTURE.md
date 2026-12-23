@@ -333,3 +333,106 @@ they can be tested without a QML engine.
   types without an engine implementation; the UI labels them as reserved.
 * The Android side was compile-verified (DEX + APK built), not run on a
   physical Waydroid session in this workspace.
+
+## 7. Release manager, AppImage bootstrapper and version synchronization
+
+WayTouch separates the **desktop shell** from independently versioned **runtime
+components**:
+
+```text
+WayTouch-x86_64.AppImage  (read-only mount: Qt Quick UI + bundled Python runtime)
+        |
+        | startup / manual check (worker thread)
+        v
+gui/release_manager.py  (Python standard library only)
+        |  HTTPS GitHub Releases API (stable vX.Y.Z only)
+        |  release-manifest.json + SHA256SUMS validation
+        v
+$XDG_DATA_HOME/waytouch/
+  releases/<version>/  waytouch-host-linux-x86_64, waytouch-server.dex,
+                       waytouch-editor[-debug].apk, release-manifest.json
+  current  -> releases/<active>/   previous -> releases/<last verified>/
+        |
+        +--> GUI/backend executes the resolved Rust Host
+        +--> scripts/start-server.sh deploys the resolved DEX via ADB
+        +--> ADB install -r of the resolved APK when a device is connected
+```
+
+### 7.1 Release manifest contract
+
+Every stable release publishes seven assets: `WayTouch-x86_64.AppImage`,
+`waytouch-host-linux-x86_64`, `waytouch-server.dex`,
+`waytouch-editor.apk` or `waytouch-editor-debug.apk`,
+`release-manifest.json`, `SHA256SUMS` and `RELEASE-NOTES.md`.
+
+`release-manifest.json` (schema version 1) records `product`, `version`, `tag`,
+`commit`, `architecture: x86_64`, `platform: linux`, one component entry per
+runtime artifact (`host`, `android_server`, `android_editor` with `version`,
+`asset`, `sha256`, plus `package: com.waytouch.editor` and `signing_mode:
+release|debug` for the editor), and `compatibility` (`profile_schema: 2`,
+`protocol: WTCH-v2`, `mouse_protocol: WTM3`, `minimum_appimage_version`).
+`release_manager.Manifest.from_dict()` validates schema, tag/version equality,
+allowed component asset names, lowercase SHA-256 digests, package name,
+signing-mode/asset-name consistency, protocol identifiers and the running
+AppImage minimum version. `SHA256SUMS` must pin the manifest itself and every
+component artifact; both must agree with the manifest hashes. `scripts/
+generate-release-manifest.py` computes real digests from built artifacts and
+never uses example values.
+
+### 7.2 Runtime resolver and atomic activation
+
+`gui/release_manager.py` implements the single runtime component resolver used
+by the GUI, `scripts/start-server.sh`, `scripts/install-android-editor.sh` and
+the AppImage's bundled `--release-manager` CLI:
+
+- `resolve_component_path(name)` prefers the active verified release
+  (`current`, then `previous`, then the newest verified directory), and only
+  falls back to the development build (`rust-host/target/release/waytouch-host`,
+  `android-server/build/dex/classes.dex`, `android-editor/build/waytouch-editor.apk`)
+  when no release runtime is active and `--root` is a source checkout. A
+  development Host with a version different from `Cargo.toml` is refused.
+- `ReleaseManager.ensure_latest()` loads the cache, optionally queries GitHub,
+  stages downloads in `releases/.staging-*`, verifies size + SHA-256 + binary
+  format + host `--version`, then renames the staging directory into
+  `releases/<version>`. `activate_release()` updates the `previous` symlink and
+  atomically swaps the `current` symlink. Any failure leaves the active release
+  untouched; `rollback()` re-activates `previous`.
+- `verify_release_dir()` re-checks the manifest, component hashes, host
+  executable bit/ELF architecture/`--version`, DEX magic and APK ZIP/DEX
+  integrity for cached releases. Offline startup uses the last verified cache.
+- Update configuration lives in `$XDG_CONFIG_HOME/waytouch/update.json` and
+  `ui.json` (`auto_update_check`, default true). The GUI runs checks in a
+  `QThread`, exposes version/source/status/host path and a manual retry in
+  **General Settings → Application updates**. `WAYTOUCH_NO_UPDATE=1` and
+  `WAYTOUCH_SMOKE_TEST=1` skip startup network checks.
+
+### 7.3 Android server and editor
+
+`scripts/start-server.sh` resolves the DEX through the helper, deploys it with
+ADB, generates the per-session 256-bit IPC token (`0600`) and keeps the
+existing WTCH v2 / Layout / Cursor / Mouse channels and `WTCH_READY` checks.
+Layout envelope, channel probes and schema migration run through the bundled
+release-manager CLI, so the AppImage does not require a system `python3`.
+`scripts/install-android-editor.sh` delegates to the release manager, which
+compares the installed `com.waytouch.editor` `versionName` with the release
+manifest, runs `adb install -r` only when different, verifies the installed
+version with `dumpsys package`, applies the existing overlay/notification
+permissions and launch action, and defers installation when ADB is absent.
+Signature conflicts (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`) are reported and the
+existing app/data are never uninstalled. Debug-signed APKs are reported as
+testing builds.
+
+### 7.4 One centralized version resolver and release workflow
+
+`scripts/version_sync.py` and `scripts/check-version-sync.py` are the single
+version resolver: they compare `rust-host/Cargo.toml`, the `waytouch-host`
+entry in the tracked `rust-host/Cargo.lock`, `AndroidManifest.xml`
+(versionName/versionCode), `gui/release_manager.py`, and optionally the release
+tag, generated manifest, `waytouch-host --version` and APK badging. `make
+build`, `scripts/release.sh` and the release workflow all run it. The workflow
+(`.github/workflows/release.yml`, the only release workflow) triggers on stable
+`v*` tags and manual `workflow_dispatch` with an explicit existing stable tag,
+builds/tests with pinned toolchains (`make setup`, `make doctor`, `make build`,
+`make appimage`), generates the manifest and checksums, writes release notes,
+and publishes all assets only after every check succeeds; `gh release upload
+--clobber` is reserved for retrying an existing validated release.

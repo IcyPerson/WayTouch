@@ -55,7 +55,7 @@ WayTouch امکان کنترل برنامه‌ها و بازی‌های اندر
 | `rust-host/` | دریافت ورودی لینوکس، نگاشت کلیدها، کنترل ماوس، شناسایی دستگاه‌ها و CLI |
 | `android-server/` | سرویس Kotlin که در محیط اندروید Waydroid اجرا می‌شود |
 | `android-editor/` | برنامهٔ اندروید، اعلان WayTouch و ویرایشگر چیدمان کنترل‌ها |
-| `gui/` | رابط دسکتاپ با PySide6 و Qt Quick |
+| `gui/` | رابط دسکتاپ با PySide6 و Qt Quick، مدل طرح‌وارهٔ `waytouch_model.py` و مدیر انتشار/بوت‌استرپ `release_manager.py` |
 | `profiles/` | مسیر دستگاه‌ها، نگاشت کلیدها و تنظیمات چیدمان |
 | `scripts/` | اسکریپت‌های نصب، ساخت، راه‌اندازی و آزمون |
 | `assets/` | آیکون‌ها و فایل‌های گرافیکی برنامه |
@@ -85,13 +85,13 @@ WayTouch امکان کنترل برنامه‌ها و بازی‌های اندر
 - Python نسخهٔ `3.10` یا جدیدتر و PySide6 نسخهٔ `6.12.0`
 - ابزارهای `git`، `make`، `curl`، `unzip`، `zip`، ابزارهای کامپایل C و `sdkmanager`
 
-برای نصب و اجرای WayTouch به Waydroid و ADB نیاز دارید؛ اما ساخت محلی پروژه و آزمون‌های مستقل از دستگاه به اتصال اندروید احتیاج ندارند.
+این پیش‌نیازها برای ساخت پروژه هستند. AppImage منتشرشده بدون نیاز به Python، Rust، Kotlin یا Android SDK سیستم اجرا می‌شود و فقط به Linux x86_64، Waydroid/ADB (برای بخش اندروید) و `openssl` برای توکن نشست نیاز دارد. ساخت محلی پروژه و آزمون‌های مستقل از دستگاه به اتصال اندروید احتیاج ندارند.
 
 ## نصب نسخهٔ منتشرشده
 
-خروجی اصلی Linux یک **AppImage مستقل برای x86_64** است. رابط دسکتاپ Qt، فایل اجرایی Rust، سرویس Android با فرمت DEX و APK ویرایشگر در آن قرار دارند. برای اتصال به اندروید، Waydroid و ADB باید نصب باشند؛ اسکریپت راه‌اندازی سرویس Android به دستورهای `python3` و `openssl` سیستم هم نیاز دارد.
+خروجی اصلی Linux یک **AppImage برای x86_64** است که سبک‌وزن و نقش رابط گرافیکی و بوت‌استرپ انتشار را دارد. رابط دسکتاپ Qt و زمان اجرای پایتون همراه آن است؛ اما فایل اجرایی Rust، سرویس Android با فرمت DEX و APK ویرایشگر به‌صورت مستقل نسخه‌بندی می‌شوند و **درون AppImage قرار ندارند**.
 
-آخرین نسخه را دانلود و اجرا کنید:
+AppImage را دانلود و اجرا کنید:
 
 ```bash
 mkdir -p "$HOME/Applications"
@@ -101,7 +101,68 @@ chmod +x "$HOME/Applications/WayTouch-x86_64.AppImage"
 "$HOME/Applications/WayTouch-x86_64.AppImage"
 ```
 
-> اگر این دانلود **404** برگرداند، یعنی هنوز هیچ نسخه‌ای منتشر نشده است. [صفحهٔ Releases](https://github.com/IcyPerson/WayTouch/releases) را ببینید یا از سورس بسازید. نگهدارندهٔ پروژه نسخهٔ تگ‌شدهٔ بعدی را با `make release` منتشر می‌کند.
+> اگر این دانلود **404** برگرداند، یعنی هنوز هیچ نسخه‌ای منتشر نشده است. [صفحهٔ Releases](https://github.com/IcyPerson/WayTouch/releases) را ببینید یا از سورس بسازید. نگهدارندهٔ پروژه نسخهٔ بعدی را با `bash scripts/release.sh patch` (یا `minor`، `major` یا `--version X.Y.Z`) منتشر می‌کند.
+
+برای استفاده از AppImage نیازی به نصب Python، Rust، Kotlin یا Android SDK ندارید. Waydroid، ADB، `openssl` و تنظیم یک‌بارهٔ دسترسی‌های ورودی همچنان از پیش‌نیازهای سیستم هستند.
+
+### کشف خودکار نسخه، دانلود اجزا و به‌روزرسانی
+
+در هر شروع، اگر بررسی خودکار به‌روزرسانی فعال باشد (پیش‌فرض)، `gui/release_manager.py` خارج از رشتهٔ اصلی رابط گرافیکی این مراحل را انجام می‌دهد:
+
+1. اطلاعات نسخهٔ ذخیره‌شده را می‌خواند و نسخهٔ نصب‌شدهٔ قبلی را بررسی می‌کند (manifest، اندازهٔ فایل‌ها، SHA-256، مجوز اجرا، معماری ELF و خروجی `waytouch-host --version`).
+2. نشانی `https://api.github.com/repos/IcyPerson/WayTouch/releases/latest` را می‌پرسد؛ فقط نسخه‌های پایدار منتشرشده با قالب `vMAJOR.MINOR.PATCH` پذیرفته می‌شوند و draft و prerelease رد می‌شوند.
+3. فایل‌های `release-manifest.json` و `SHA256SUMS` را دریافت می‌کند و بررسی می‌کند که manifest متعلق به همین مخزن و تگ باشد و هش همهٔ اجزا با `SHA256SUMS` یکسان باشد.
+4. نسخهٔ نصب‌شده و نسخهٔ موجود را مقایسه و فقط اجزای ناموجود یا قدیمی را دانلود می‌کند.
+5. هر فایل را در پوشهٔ موقت خصوصی دانلود می‌کند، در صورت امکان فایل `.part` را ادامه می‌دهد و **پیش از اجرای هر چیزی** اندازه و SHA-256 را بررسی می‌کند؛ سپس ساختار DEX، ساختار ZIP/DEX فایل APK، معماری ELF `x86_64` میزبان و خروجی `waytouch-host --version` را می‌سنجد.
+6. نسخهٔ تأییدشده را به‌صورت اتمیک فعال می‌کند: پوشهٔ `releases/<version>` جابه‌جا می‌شود و سپس پیوند `current` به‌صورت اتمیک جایگزین می‌شود؛ نسخهٔ قبلی به‌عنوان `previous` نگه داشته می‌شود.
+7. رابط دسکتاپ را به میزبان Rust فعال‌شده متصل می‌کند و نسخه/منبع/وضعیت runtime را در **تنظیمات عمومی ← به‌روزرسانی برنامه** و بخش تشخیص نشان می‌دهد.
+
+اجزای زمان اجرا در پوشهٔ کاربری نسخه‌بندی‌شده و قابل‌نوشتن ذخیره می‌شوند و نقطهٔ اتصال فقط‌خواندنی AppImage (`$APPDIR`) هرگز تغییر نمی‌کند:
+
+```text
+~/.local/share/waytouch/                 # یا $XDG_DATA_HOME/waytouch
+    releases/
+        2.3.0/
+            waytouch-host-linux-x86_64
+            waytouch-server.dex
+            waytouch-editor.apk
+            release-manifest.json
+        2.4.0/
+            waytouch-host-linux-x86_64
+            waytouch-server.dex
+            waytouch-editor.apk   # یا waytouch-editor-debug.apk
+            release-manifest.json
+    current  -> releases/2.4.0/
+    previous -> releases/2.3.0/
+```
+
+فایل‌های هر انتشار عبارت‌اند از: `WayTouch-x86_64.AppImage`، `waytouch-host-linux-x86_64`، `waytouch-server.dex`، `waytouch-editor.apk` (یا `waytouch-editor-debug.apk`)، `release-manifest.json`، `SHA256SUMS` و `RELEASE-NOTES.md`. manifest از نظر طرح‌واره، مخزن، تگ، نام و مسیر فایل‌ها بررسی می‌شود و فراداده‌های راه دور هرگز به‌عنوان فرمان پوسته اجرا نمی‌شوند.
+
+### کار آفلاین، شکست به‌روزرسانی و بازگشت (Rollback)
+
+- اگر GitHub در دسترس نباشد، آخرین نسخهٔ بررسی‌شدهٔ محلی به‌صورت عادی (آفلاین) اجرا می‌شود؛ نسخهٔ قبلی تا زمان دسترسی دوباره همچنان قابل‌استفاده است.
+- دانلود ناقص، عدم‌تطابق SHA-256، manifest نامعتبر، عدم‌تطابق نسخه یا شکست در فعال‌سازی، نصب قبلی را دست‌نخورده نگه می‌دارد و دلیل رد شدن به‌روزرسانی در رابط و log نمایش داده می‌شود.
+- دست‌کم یک نسخهٔ تأییدشدهٔ قدیمی‌تر برای rollback نگه داشته می‌شود. رابط دسکتاپ در **تنظیمات عمومی ← به‌روزرسانی برنامه** کلید بررسی خودکار و دکمهٔ **بررسی به‌روزرسانی‌ها** را دارد. متغیر `WAYTOUCH_NO_UPDATE=1` بررسی زمان شروع را خاموش می‌کند (آزمون smoke با آن اجرا می‌شود).
+- خط فرمان دستی (در مخزن: `.venv/bin/python gui/release_manager.py …`؛ در AppImage: `WayTouch-x86_64.AppImage --release-manager …`):
+
+```bash
+python3 gui/release_manager.py status
+python3 gui/release_manager.py update            # بررسی GitHub و فعال‌سازی آخرین نسخهٔ پایدار
+python3 gui/release_manager.py update --offline  # فقط استفاده از کش بررسی‌شده
+python3 gui/release_manager.py rollback          # بازگشت به نسخهٔ تأییدشدهٔ قبلی
+python3 gui/release_manager.py verify-runtime
+python3 gui/release_manager.py resolve-host
+```
+
+پروفایل‌ها (`$XDG_CONFIG_HOME/waytouch/profiles` و تنظیمات واسط `ui.json`) و وضعیت IPC (`$XDG_STATE_HOME/waytouch`) در هنگام ارتقا هرگز بازنویسی نمی‌شوند. تنظیمات به‌روزرسانی در `$XDG_CONFIG_HOME/waytouch/update.json` و `ui.json` ذخیره می‌شود.
+
+### سرویس Android، ویرایشگر Android و حالت‌های امضا
+
+- `scripts/start-server.sh` فایل DEX را از نسخهٔ تأییدشدهٔ فعال از طریق حل‌کنندهٔ مرکزی runtime می‌گیرد (در ساخت توسعه از `android-server/build/dex/classes.dex` استفاده می‌شود). توکن IPC ۲۵۶ بیتی اختصاصی هر نشست با مجوز `0600`، فورواردینگ ADB روی پورت‌های 27183 تا 27186، احراز هویت WTCH v2 و بررسی `WTCH_READY` بدون تغییر حفظ می‌شوند و نسخهٔ runtime گزارش می‌شود.
+- اگر ADB متصل باشد، مدیر انتشار نسخهٔ نصب‌شدهٔ `com.waytouch.editor` را بررسی می‌کند و فقط در صورت تفاوت نسخه `adb install -r` را اجرا و سپس نصب را بررسی می‌کند. اگر دستگاهی متصل نباشد، APK دانلود و ذخیره می‌شود و نصب تا اتصال Waydroid/ADB به تعویق می‌افتد.
+- WayTouch هرگز برنامهٔ شما را به‌صورت خودکار حذف نمی‌کند. اگر اندروید خطای عدم‌تطابق امضا (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`) بدهد، برنامه و داده‌های موجود دست‌نخورده می‌مانند و علت در رابط توضیح داده می‌شود.
+- **APK با امضای Release (`waytouch-editor.apk`، `signing_mode: release`)**: وقتی چهار Secret از `WAYTOUCH_RELEASE_*` تنظیم شده باشد تولید می‌شود؛ تا زمانی که همان کلید Release استفاده شود ارتقا در جای خود کار می‌کند.
+- **APK با امضای Debug (`waytouch-editor-debug.apk`، `signing_mode: debug`)**: وقتی Secretهای Release تنظیم نشده باشند منتشر می‌شود. این نسخه صریحاً «ساخت آزمایشی» نام‌گذاری می‌شود و نمی‌تواند برنامهٔ امضاشده با کلید Release را ارتقا دهد؛ برای نصب تازه یا نسخهٔ هم‌امضا مناسب است.
 
 دانلود را با چک‌سام‌های منتشرشده راستی‌آزمایی کنید:
 
@@ -110,7 +171,7 @@ curl -fL https://github.com/IcyPerson/WayTouch/releases/latest/download/SHA256SU
 sha256sum --ignore-missing -c SHA256SUMS
 ```
 
-در کنار AppImage، یک بستهٔ نصب قابل‌حمل به نام `waytouch-linux-x86_64.tar.gz` هم منتشر می‌شود. اسکریپت `scripts/install-from-release.sh` آن را دانلود، چک‌سام را بررسی و برای کاربر جاری نصب می‌کند.
+فایل `SHA256SUMS` شامل manifest، AppImage و همهٔ اجزای قابل‌دانلود است. نصب‌کنندهٔ قدیمی بستهٔ منبع (`scripts/install-release.sh` / `install-from-release.sh`) فقط برای مخزن توسعه باقی مانده و مسیر توزیع اصلی نیست.
 
 **پیش از نخستین جلسه، تنظیم یک‌بارهٔ [دسترسی‌های ورودی](#دسترسیهای-ورودی-یک-بار-لازم-است) را انجام دهید.** بدون آن، کنترلر با خطای `Permission denied` روی `/dev/input` یا `/dev/uinput` متوقف می‌شود.
 
@@ -120,11 +181,7 @@ sha256sum --ignore-missing -c SHA256SUMS
 APPIMAGE_EXTRACT_AND_RUN=1 "$HOME/Applications/WayTouch-x86_64.AppImage"
 ```
 
-خود AppImage فقط‌خواندنی است. پروفایل‌های قابل‌ویرایش در مسیر `$XDG_CONFIG_HOME/waytouch/profiles` (معمولاً `~/.config/waytouch/profiles`) ذخیره می‌شوند. وضعیت layout اندروید و توکن IPC در `$XDG_STATE_HOME/waytouch` (معمولاً `~/.local/state/waytouch`) قرار می‌گیرند؛ جایگزین‌کردن فایل AppImage این اطلاعات را حذف نمی‌کند.
-
-پس از روشن‌کردن Waydroid و اتصال ADB، سرویس Android را از رابط برنامه اجرا کنید.
-
-تا زمانی که کلید پایدار امضای Android در Secrets مخزن تنظیم نشده باشد، APK انتشار با کلید Debug امضا می‌شود؛ این نسخه برای نصب تازه و آزمایش مناسب است. برای ارتقای بدون حذف برنامه، همهٔ نسخه‌ها باید با همان کلید Release امضا شوند.
+پس از روشن‌کردن Waydroid و اتصال ADB، AppImage را اجرا کنید و سرویس Android را از رابط برنامه راه‌اندازی کنید.
 
 ## دسترسی‌های ورودی (یک بار لازم است)
 
@@ -213,7 +270,7 @@ make build
 | `make fmt-check` | بررسی فرمت Rust بدون تغییر فایل‌ها |
 | `make lint` | اجرای Clippy با خطا محسوب‌شدن هشدارها |
 | `make android-editor` | ساخت APK ویرایشگر اندروید با امضای Debug |
-| `make appimage` | ساخت AppImage مستقل Linux x86_64 پس از `make build` |
+| `make appimage` | ساخت AppImage سبک بوت‌استرپ Linux x86_64 پس از `make build` |
 | `make clean` | حذف خروجی‌های تولیدشدهٔ بیلد |
 
 خروجی‌های اصلی در این مسیرها قرار می‌گیرند:
@@ -226,6 +283,21 @@ android-editor/build/waytouch-editor.apk
 ```
 
 APK معمولی با کلید محلی Debug امضا می‌شود و برای توسعه و آزمایش است، نه انتشار عمومی.
+
+## انتشار نسخهٔ جدید
+
+دستورهای انتشار یک Commit نسخهٔ واحد می‌سازند (به‌روزرسانی `rust-host/Cargo.toml`، `rust-host/Cargo.lock` و `android-editor/src/main/AndroidManifest.xml`)، همگامی همهٔ منابع نسخه را بررسی می‌کنند، ساخت کامل محلی را اجرا می‌کنند، تگ annotated به شکل `vX.Y.Z` می‌سازند و Commit و تگ را به‌صورت اتمیک push می‌کنند:
+
+```bash
+bash scripts/release.sh patch
+bash scripts/release.sh minor
+bash scripts/release.sh major
+bash scripts/release.sh --version X.Y.Z
+```
+
+push شدن تگ، تنها گردش‌کار `.github/workflows/release.yml` را اجرا می‌کند (نسخهٔ پین‌شدهٔ Rust، JDK 21، Kotlin/R8/Android SDK پین‌شده، `make setup`، `make doctor`، `make build`، `make appimage`). برای هر تگ پایدار، فایل اجرایی Rust، DEX سرویس Android، APK ویرایشگر (با امضای Release در صورت وجود Secretهای `WAYTOUCH_RELEASE_*` وگرنه با نام مشخص Debug)، `release-manifest.json` با هش‌های واقعی SHA-256، `SHA256SUMS` و `RELEASE-NOTES.md` ساخته می‌شوند و فقط پس از موفقیت همهٔ بررسی‌ها GitHub Release با همهٔ فایل‌ها منتشر می‌شود. دستور دستی `workflow_dispatch` برای تکرار انتشار یک تگ موجود پایدار است و ورودی `tag` را الزامی می‌کند؛ `gh release upload --clobber` فقط برای همان انتشار موجود استفاده می‌شود. Secretهای امضا فقط در گردش‌کار انتشار استفاده می‌شوند، نه در CI مربوط به Pull Request.
+
+همگامی نسخه با `scripts/check-version-sync.py` اجرا می‌شود (در `make build` و گردش‌کار انتشار هم): `Cargo.toml`، ورودی `waytouch-host` در `Cargo.lock` نسخه‌بندی‌شده، `AndroidManifest.xml`، `gui/release_manager.py`، تگ انتشار، manifest، خروجی `waytouch-host --version` و `versionName`/`versionCode` فایل APK باید یکسان باشند. فایل `Cargo.lock` هرگز حذف یا به‌طور کامل بازتولید نمی‌شود؛ فقط نسخهٔ بستهٔ `waytouch-host` به‌روزرسانی می‌شود و همهٔ دستورهای Cargo با `--locked` اجرا می‌شوند.
 
 ## اجرا در Waydroid
 
@@ -341,13 +413,33 @@ adb devices -l
 
 پروفایل پیش‌فرض عمداً با فهرست دستگاه خالی شروع می‌شود. در رابط دسکتاپ **Discover input devices** را بزنید یا `waytouch-host discover --apply <profile.json>` را اجرا کنید.
 
+**AppImage به GitHub دسترسی ندارد / با نسخهٔ قدیمی‌تر آفلاین کار می‌کند**
+
+WayTouch آخرین نسخهٔ تأییدشده را در `~/.local/share/waytouch/releases/` نگه می‌دارد و در حالت آفلاین از همان استفاده می‌کند. پس از برگشت شبکه، از **تنظیمات عمومی ← به‌روزرسانی برنامه ← بررسی به‌روزرسانی‌ها** یا `python3 gui/release_manager.py update` استفاده کنید. برای خاموش‌کردن بررسی زمان شروع، `WAYTOUCH_NO_UPDATE=1` را تنظیم کنید.
+
+**`Update candidate was rejected` / `SHA-256 mismatch` / خطای manifest**
+
+فایل دانلودشده با `SHA256SUMS` یا `release-manifest.json` نمی‌خواند، مخزن/تگ آن نادرست است یا نسخهٔ یکی از اجزا متفاوت است. نسخهٔ تأییدشدهٔ قبلی فعال می‌ماند. بعداً دوباره تلاش کنید و بررسی یکپارچگی را دور نزنید. جزئیات در log فعالیت یا با `python3 gui/release_manager.py verify-runtime` دیده می‌شود.
+
+**`INSTALL_FAILED_UPDATE_INCOMPATIBLE` / تضاد امضای ویرایشگر Android**
+
+برنامهٔ نصب‌شدهٔ `com.waytouch.editor` با کلید دیگری امضا شده است. WayTouch هرگز برنامهٔ شما را خودکار حذف نمی‌کند. از چیدمان‌ها پشتیبان بگیرید، سپس نسخه‌ای با همان کلید Release نصب کنید یا خودتان `com.waytouch.editor` را حذف و دوباره تلاش کنید. APK با امضای Debug (`waytouch-editor-debug.apk`) ساخت آزمایشی است و نمی‌تواند نسخهٔ Release را ارتقا دهد.
+
+**`WayTouch releases require Linux x86_64`**
+
+نسخه‌های runtime فقط برای Linux `x86_64` هستند. معماری‌های دیگر پیش از هر دانلود یا اجرا رد می‌شوند.
+
+**ویرایشگر Android هنوز نصب نشده است**
+
+وقتی ADB قطع است، APK ذخیره می‌شود و نصب به تعویق می‌افتد. Waydroid را اجرا و ADB را متصل کنید و سپس **Start / restart Android** را بزنید یا `./scripts/install-android-editor.sh` را اجرا کنید.
+
 **خطای `profile schema version N is newer than this WayTouch host supports`**
 
 پروفایل با نسخهٔ جدیدتری از WayTouch ذخیره شده است. WayTouch را به‌روزرسانی کنید.
 
 ## آزمون‌ها
 
-`make build` آزمون‌های موجود Rust، Python، Qt/QML، کامپایل Android و بسته‌بندی APK را اجرا می‌کند. آزمون‌هایی که به Waydroid و دستگاه متصل نیاز دارند جداگانه اجرا می‌شوند:
+`make build` آزمون‌های موجود Rust، Python، Qt/QML، کامپایل Android و بسته‌بندی APK را اجرا می‌کند. آزمون‌های جدید مدیر انتشار و گردش‌کار انتشار (آفلاین، با پاسخ‌های ساختگی GitHub و ADB) عبارت‌اند از `python3 gui/test_release_manager.py`، `python3 scripts/test-release-workflow.py` و `python3 scripts/check-version-sync.py`؛ تست‌های Rust با ۱۴۱ مورد و `--locked` اجرا می‌شوند. آزمون‌هایی که به Waydroid و دستگاه متصل نیاز دارند جداگانه اجرا می‌شوند:
 
 ```bash
 python3 scripts/test-input-pipeline.py

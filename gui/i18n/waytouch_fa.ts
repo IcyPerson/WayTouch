@@ -273,44 +273,44 @@ waydroid status · waydroid adb connect · adb devices -l</translation>
     <name>ControlsEditor</name>
     <message>
         <location filename="../pages/ControlsEditor.qml" line="109"/>
-        <location filename="../pages/ControlsEditor.qml" line="1595"/>
+        <location filename="../pages/ControlsEditor.qml" line="1602"/>
         <source>Tap Spot</source>
         <translation>نقطه لمس</translation>
     </message>
     <message>
         <location filename="../pages/ControlsEditor.qml" line="109"/>
-        <location filename="../pages/ControlsEditor.qml" line="1596"/>
+        <location filename="../pages/ControlsEditor.qml" line="1603"/>
         <source>Repeated Tap</source>
         <translation>لمس تکراری</translation>
     </message>
     <message>
         <location filename="../pages/ControlsEditor.qml" line="109"/>
-        <location filename="../pages/ControlsEditor.qml" line="1597"/>
+        <location filename="../pages/ControlsEditor.qml" line="1604"/>
         <source>D-Pad</source>
         <translation>دی‌پد</translation>
     </message>
     <message>
         <location filename="../pages/ControlsEditor.qml" line="110"/>
-        <location filename="../pages/ControlsEditor.qml" line="1598"/>
+        <location filename="../pages/ControlsEditor.qml" line="1605"/>
         <source>Aim / Camera</source>
         <translation>نشانه‌گیری / دوربین</translation>
     </message>
     <message>
         <location filename="../pages/ControlsEditor.qml" line="110"/>
-        <location filename="../pages/ControlsEditor.qml" line="1599"/>
+        <location filename="../pages/ControlsEditor.qml" line="1606"/>
         <source>Swipe</source>
         <translation>سوایپ</translation>
     </message>
     <message>
         <location filename="../pages/ControlsEditor.qml" line="110"/>
         <location filename="../pages/ControlsEditor.qml" line="321"/>
-        <location filename="../pages/ControlsEditor.qml" line="1600"/>
+        <location filename="../pages/ControlsEditor.qml" line="1607"/>
         <source>Zoom</source>
         <translation>بزرگ‌نمایی</translation>
     </message>
     <message>
         <location filename="../pages/ControlsEditor.qml" line="111"/>
-        <location filename="../pages/ControlsEditor.qml" line="1601"/>
+        <location filename="../pages/ControlsEditor.qml" line="1608"/>
         <source>Macro</source>
         <translation>ماکرو</translation>
     </message>
@@ -341,7 +341,7 @@ waydroid status · waydroid adb connect · adb devices -l</translation>
     </message>
     <message>
         <location filename="../pages/ControlsEditor.qml" line="281"/>
-        <location filename="../pages/ControlsEditor.qml" line="1799"/>
+        <location filename="../pages/ControlsEditor.qml" line="1812"/>
         <source>Cancel</source>
         <translation>انصراف</translation>
     </message>
@@ -466,7 +466,7 @@ Drag a tool from the right panel onto the canvas to add it. Ctrl/Shift-click sel
     </message>
     <message>
         <location filename="../pages/ControlsEditor.qml" line="513"/>
-        <location filename="../pages/ControlsEditor.qml" line="1552"/>
+        <location filename="../pages/ControlsEditor.qml" line="1559"/>
         <source>%1 selected</source>
         <translation>%1 انتخاب‌شده</translation>
     </message>
@@ -748,72 +748,72 @@ or design the layout on this proportional grid.</source>
 یا چیدمان را روی این شبکه متناسب طراحی کنید.</translation>
     </message>
     <message>
-        <location filename="../pages/ControlsEditor.qml" line="1530"/>
+        <location filename="../pages/ControlsEditor.qml" line="1537"/>
         <source>LIVE</source>
         <translation>زنده</translation>
     </message>
     <message>
-        <location filename="../pages/ControlsEditor.qml" line="1551"/>
+        <location filename="../pages/ControlsEditor.qml" line="1558"/>
         <source> controls  ·  </source>
         <translation> کنترل  ·  </translation>
     </message>
     <message>
-        <location filename="../pages/ControlsEditor.qml" line="1580"/>
+        <location filename="../pages/ControlsEditor.qml" line="1587"/>
         <source>Toolbox</source>
         <translation>جعبه‌ابزار</translation>
     </message>
     <message>
-        <location filename="../pages/ControlsEditor.qml" line="1586"/>
+        <location filename="../pages/ControlsEditor.qml" line="1593"/>
         <source>Drag a tool onto the game screen, or click it to add at the centre.</source>
         <translation>ابزاری را روی صفحه بازی بکشید یا برای افزودن در مرکز روی آن کلیک کنید.</translation>
     </message>
     <message>
-        <location filename="../pages/ControlsEditor.qml" line="1595"/>
+        <location filename="../pages/ControlsEditor.qml" line="1602"/>
         <source>One key → one touch point</source>
         <translation>یک کلید ← یک نقطه لمس</translation>
     </message>
     <message>
-        <location filename="../pages/ControlsEditor.qml" line="1596"/>
+        <location filename="../pages/ControlsEditor.qml" line="1603"/>
         <source>Rapid fire while held/toggled</source>
         <translation>شلیک سریع هنگام نگه‌داشتن/تغییر وضعیت</translation>
     </message>
     <message>
-        <location filename="../pages/ControlsEditor.qml" line="1597"/>
+        <location filename="../pages/ControlsEditor.qml" line="1604"/>
         <source>8-direction virtual joystick</source>
         <translation>جوی‌استیک مجازی ۸ جهته</translation>
     </message>
     <message>
-        <location filename="../pages/ControlsEditor.qml" line="1598"/>
+        <location filename="../pages/ControlsEditor.qml" line="1605"/>
         <source>Mouse look + pinch region</source>
         <translation>نگاه با ماوس + ناحیه پینچ</translation>
     </message>
     <message>
-        <location filename="../pages/ControlsEditor.qml" line="1599"/>
+        <location filename="../pages/ControlsEditor.qml" line="1606"/>
         <source>Animated drag gesture</source>
         <translation>حرکت کشیدن متحرک</translation>
     </message>
     <message>
-        <location filename="../pages/ControlsEditor.qml" line="1600"/>
+        <location filename="../pages/ControlsEditor.qml" line="1607"/>
         <source>Two-finger pinch / wheel</source>
         <translation>پینچ دو انگشتی / چرخ ماوس</translation>
     </message>
     <message>
-        <location filename="../pages/ControlsEditor.qml" line="1601"/>
+        <location filename="../pages/ControlsEditor.qml" line="1608"/>
         <source>Timed multi-touch sequence</source>
         <translation>دنباله چندلمسی زمان‌بندی‌شده</translation>
     </message>
     <message>
-        <location filename="../pages/ControlsEditor.qml" line="1638"/>
+        <location filename="../pages/ControlsEditor.qml" line="1645"/>
         <source>Already defined</source>
         <translation>از قبل تعریف شده</translation>
     </message>
     <message>
-        <location filename="../pages/ControlsEditor.qml" line="1682"/>
+        <location filename="../pages/ControlsEditor.qml" line="1694"/>
         <source>Shortcuts</source>
         <translation>میان‌برها</translation>
     </message>
     <message>
-        <location filename="../pages/ControlsEditor.qml" line="1685"/>
+        <location filename="../pages/ControlsEditor.qml" line="1697"/>
         <source>Del — remove selected
 Ctrl+D — duplicate
 Arrow keys — nudge
@@ -828,47 +828,47 @@ Ctrl یا Shift + کلیک — انتخاب چندگانه
 چرخ ماوس / + − — بزرگ‌نمایی</translation>
     </message>
     <message>
-        <location filename="../pages/ControlsEditor.qml" line="1780"/>
+        <location filename="../pages/ControlsEditor.qml" line="1793"/>
         <source>Bind an input</source>
         <translation>اتصال یک ورودی</translation>
     </message>
     <message>
-        <location filename="../pages/ControlsEditor.qml" line="1789"/>
+        <location filename="../pages/ControlsEditor.qml" line="1802"/>
         <source>Press a mouse button (left, right, middle, side or extra) to activate camera aim.</source>
         <translation>برای فعال‌سازی نشانه‌گیری دوربین یک دکمه ماوس (چپ، راست، وسط، کناری یا اضافه) را بزنید.</translation>
     </message>
     <message>
-        <location filename="../pages/ControlsEditor.qml" line="1791"/>
+        <location filename="../pages/ControlsEditor.qml" line="1804"/>
         <source>Press a keyboard key or click a mouse button. Reserved keys (F1, F2, Ctrl, Alt, Esc) and keys already in use are rejected.</source>
         <translation>یک کلید کیبورد بزنید یا دکمه ماوس را کلیک کنید. کلیدهای رزروشده (F1، F2، Ctrl، Alt، Esc) و کلیدهای در حال استفاده رد می‌شوند.</translation>
     </message>
     <message>
-        <location filename="../pages/ControlsEditor.qml" line="1792"/>
+        <location filename="../pages/ControlsEditor.qml" line="1805"/>
         <source>Press a keyboard direction key (%1).</source>
         <translation>یک کلید جهت کیبورد بزنید (%1).</translation>
     </message>
     <message>
-        <location filename="../pages/ControlsEditor.qml" line="1841"/>
+        <location filename="../pages/ControlsEditor.qml" line="1854"/>
         <source>Unsaved changes</source>
         <translation>تغییرات ذخیره‌نشده</translation>
     </message>
     <message>
-        <location filename="../pages/ControlsEditor.qml" line="1841"/>
+        <location filename="../pages/ControlsEditor.qml" line="1854"/>
         <source>All changes saved</source>
         <translation>همه تغییرات ذخیره شده</translation>
     </message>
     <message>
-        <location filename="../pages/ControlsEditor.qml" line="1846"/>
+        <location filename="../pages/ControlsEditor.qml" line="1859"/>
         <source>Undo %1 · Redo %2</source>
         <translation>واگرد %1 · ازنو %2</translation>
     </message>
     <message>
-        <location filename="../pages/ControlsEditor.qml" line="1856"/>
+        <location filename="../pages/ControlsEditor.qml" line="1869"/>
         <source>Free Fire</source>
         <translation>Free Fire</translation>
     </message>
     <message>
-        <location filename="../pages/ControlsEditor.qml" line="1835"/>
+        <location filename="../pages/ControlsEditor.qml" line="1848"/>
         <source>Game Controls are disabled</source>
         <translation>کنترل‌های بازی غیرفعال است</translation>
     </message>
@@ -1517,21 +1517,71 @@ Ctrl یا Shift + کلیک — انتخاب چندگانه
     </message>
     <message>
         <location filename="../pages/GeneralSettingsPage.qml" line="127"/>
+        <source>Application updates</source>
+        <translation>به‌روزرسانی برنامه</translation>
+    </message>
+    <message>
+        <location filename="../pages/GeneralSettingsPage.qml" line="128"/>
+        <source>Runtime components are downloaded from official GitHub Releases into a versioned user directory; the AppImage mount is never modified.</source>
+        <translation>اجزای زمان اجرا از GitHub Releases رسمی در پوشهٔ کاربری نسخه‌بندی‌شده دانلود می‌شوند؛ نقطهٔ اتصال AppImage هرگز تغییر نمی‌کند.</translation>
+    </message>
+    <message>
+        <location filename="../pages/GeneralSettingsPage.qml" line="132"/>
+        <source>Check for updates automatically</source>
+        <translation>بررسی خودکار به‌روزرسانی‌ها</translation>
+    </message>
+    <message>
+        <location filename="../pages/GeneralSettingsPage.qml" line="133"/>
+        <source>Runs at startup in the background. Previously verified releases remain available offline.</source>
+        <translation>در شروع برنامه در پس‌زمینه اجرا می‌شود. نسخه‌های تأییدشدهٔ قبلی به‌صورت آفلاین در دسترس می‌مانند.</translation>
+    </message>
+    <message>
+        <location filename="../pages/GeneralSettingsPage.qml" line="142"/>
+        <source>Runtime version</source>
+        <translation>نسخهٔ زمان اجرا</translation>
+    </message>
+    <message>
+        <location filename="../pages/GeneralSettingsPage.qml" line="143"/>
+        <source>none</source>
+        <translation>هیچ</translation>
+    </message>
+    <message>
+        <location filename="../pages/GeneralSettingsPage.qml" line="144"/>
+        <source>Active host</source>
+        <translation>میزبان فعال</translation>
+    </message>
+    <message>
+        <location filename="../pages/GeneralSettingsPage.qml" line="146"/>
+        <source>Update status</source>
+        <translation>وضعیت به‌روزرسانی</translation>
+    </message>
+    <message>
+        <location filename="../pages/GeneralSettingsPage.qml" line="150"/>
+        <source>Checking for updates…</source>
+        <translation>در حال بررسی به‌روزرسانی‌ها…</translation>
+    </message>
+    <message>
+        <location filename="../pages/GeneralSettingsPage.qml" line="150"/>
+        <source>Check for updates now</source>
+        <translation>اکنون به‌روزرسانی‌ها را بررسی کن</translation>
+    </message>
+    <message>
+        <location filename="../pages/GeneralSettingsPage.qml" line="159"/>
         <source>Maintenance</source>
         <translation>نگهداری</translation>
     </message>
     <message>
-        <location filename="../pages/GeneralSettingsPage.qml" line="133"/>
+        <location filename="../pages/GeneralSettingsPage.qml" line="165"/>
         <source>Build / verify project</source>
         <translation>ساخت / بررسی پروژه</translation>
     </message>
     <message>
-        <location filename="../pages/GeneralSettingsPage.qml" line="138"/>
+        <location filename="../pages/GeneralSettingsPage.qml" line="170"/>
         <source>Validate active profile</source>
         <translation>اعتبارسنجی پروفایل فعال</translation>
     </message>
     <message>
-        <location filename="../pages/GeneralSettingsPage.qml" line="143"/>
+        <location filename="../pages/GeneralSettingsPage.qml" line="175"/>
         <source>Save profile</source>
         <translation>ذخیره پروفایل</translation>
     </message>
@@ -2242,807 +2292,847 @@ bash scripts/setup-input-permissions.sh
 <context>
     <name>WayTouchBackend</name>
     <message>
-        <location filename="../waytouch.py" line="276"/>
+        <location filename="../waytouch.py" line="319"/>
         <source>Input devices have not been scanned.</source>
         <translation>دستگاه‌های ورودی هنوز بررسی نشده‌اند.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="278"/>
+        <location filename="../waytouch.py" line="321"/>
         <source>Ready.</source>
         <translation>آماده است.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="279"/>
+        <location filename="../waytouch.py" line="322"/>
         <source>Latency: waiting for controller statistics.</source>
         <translation>تأخیر: در انتظار آمار کنترلر.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="703"/>
+        <location filename="../waytouch.py" line="931"/>
         <source>Stop controller before switching profiles.</source>
         <translation>پیش از تغییر پروفایل، کنترلر را متوقف کنید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="706"/>
-        <location filename="../waytouch.py" line="2515"/>
+        <location filename="../waytouch.py" line="934"/>
+        <location filename="../waytouch.py" line="2748"/>
         <source>Save current changes before switching profiles.</source>
         <translation>پیش از تغییر پروفایل، تغییرات فعلی را ذخیره کنید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="716"/>
-        <location filename="../waytouch.py" line="2999"/>
+        <location filename="../waytouch.py" line="944"/>
+        <location filename="../waytouch.py" line="3232"/>
         <source>Profile load failed: {}</source>
         <translation>بارگذاری پروفایل ناموفق بود: {}</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="731"/>
+        <location filename="../waytouch.py" line="959"/>
         <source>Loaded {}. Validate before starting control.</source>
         <translation>{} بارگذاری شد. پیش از شروع کنترل، اعتبارسنجی کنید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="834"/>
+        <location filename="../waytouch.py" line="1062"/>
         <source>Setting update failed ({}): {}</source>
         <translation>به‌روزرسانی تنظیم ({}) ناموفق بود: {}</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2216"/>
-        <location filename="../waytouch.py" line="2218"/>
+        <location filename="../waytouch.py" line="2449"/>
+        <location filename="../waytouch.py" line="2451"/>
         <source>Action names must be non-empty, unique and at most 40 characters.</source>
         <translation>نام عملیات باید غیرخالی، یکتا و حداکثر ۴۰ نویسه باشد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="857"/>
+        <location filename="../waytouch.py" line="1085"/>
         <source>Input code must be an integer.</source>
         <translation>کد ورودی باید عدد صحیح باشد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2257"/>
+        <location filename="../waytouch.py" line="2490"/>
         <source>This input code is invalid or already assigned.</source>
         <translation>این کد ورودی نامعتبر است یا قبلاً اختصاص یافته است.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="864"/>
+        <location filename="../waytouch.py" line="1092"/>
         <source>Input source must be key or mouse.</source>
         <translation>منبع ورودی باید کلید یا ماوس باشد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="754"/>
-        <location filename="../waytouch.py" line="2990"/>
+        <location filename="../waytouch.py" line="982"/>
+        <location filename="../waytouch.py" line="3223"/>
         <source>Stop the controller before editing the profile.</source>
         <translation>برای ویرایش پروفایل ابتدا کنترلر را متوقف کنید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="789"/>
+        <location filename="../waytouch.py" line="1017"/>
         <source>Undo applied.</source>
         <translation>واگرد اعمال شد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="803"/>
+        <location filename="../waytouch.py" line="1031"/>
         <source>Redo applied.</source>
         <translation>ازنو اعمال شد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="872"/>
+        <location filename="../waytouch.py" line="1100"/>
         <source>No unused {} trigger is available.</source>
         <translation>هیچ ورودی آزاد {} در دسترس نیست.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2110"/>
+        <location filename="../waytouch.py" line="2343"/>
         <source>Control type &apos;{}&apos; is not available in this release.</source>
         <translation>نوع کنترل &apos;{}&apos; در این نسخه در دسترس نیست.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2114"/>
+        <location filename="../waytouch.py" line="2347"/>
         <source>A profile can define at most {} controls.</source>
         <translation>هر پروفایل حداکثر می‌تواند {} کنترل تعریف کند.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2117"/>
-        <location filename="../waytouch.py" line="2332"/>
+        <location filename="../waytouch.py" line="2350"/>
+        <location filename="../waytouch.py" line="2565"/>
         <source>A profile can define at most one Aim / Camera control.</source>
         <translation>هر پروفایل حداکثر می‌تواند یک کنترل نشانه‌گیری / دوربین داشته باشد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2147"/>
+        <location filename="../waytouch.py" line="2380"/>
         <source>The Aim control must use a mouse button binding.</source>
         <translation>کنترل نشانه‌گیری باید از اتصال دکمه ماوس استفاده کند.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2150"/>
+        <location filename="../waytouch.py" line="2383"/>
         <source>Aim activation must be hold or toggle.</source>
         <translation>فعال‌سازی نشانه‌گیری باید نگه‌داشتن یا تغییر وضعیت باشد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2205"/>
+        <location filename="../waytouch.py" line="2438"/>
         <source>The selected control no longer exists.</source>
         <translation>کنترل انتخاب‌شده دیگر وجود ندارد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2224"/>
+        <location filename="../waytouch.py" line="2457"/>
         <source>Action positions must be two finite normalized coordinates.</source>
         <translation>موقعیت عملیات باید دو مختصات نرمال‌شده متناهی باشد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2130"/>
-        <location filename="../waytouch.py" line="2345"/>
+        <location filename="../waytouch.py" line="2363"/>
+        <location filename="../waytouch.py" line="2578"/>
         <source>No unused keyboard or mouse trigger is available.</source>
         <translation>هیچ ورودی آزاد صفحه‌کلید یا ماوس در دسترس نیست.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="913"/>
+        <location filename="../waytouch.py" line="563"/>
+        <source>Automatic update checks enabled.</source>
+        <translation>بررسی خودکار به‌روزرسانی‌ها فعال شد.</translation>
+    </message>
+    <message>
+        <location filename="../waytouch.py" line="564"/>
+        <source>Automatic update checks disabled; use Check for updates to check manually.</source>
+        <translation>بررسی خودکار به‌روزرسانی‌ها غیرفعال شد؛ برای بررسی دستی از «بررسی به‌روزرسانی‌ها» استفاده کنید.</translation>
+    </message>
+    <message>
+        <location filename="../waytouch.py" line="579"/>
+        <source>An update check is already running.</source>
+        <translation>بررسی به‌روزرسانی هم‌اکنون در حال اجراست.</translation>
+    </message>
+    <message>
+        <location filename="../waytouch.py" line="582"/>
+        <source>Automatic update checks are disabled.</source>
+        <translation>بررسی خودکار به‌روزرسانی‌ها غیرفعال است.</translation>
+    </message>
+    <message>
+        <location filename="../waytouch.py" line="585"/>
+        <source>Checking GitHub Releases for the latest stable WayTouch release…</source>
+        <translation>در حال بررسی GitHub Releases برای آخرین نسخهٔ پایدار WayTouch…</translation>
+    </message>
+    <message>
+        <location filename="../waytouch.py" line="605"/>
+        <source>Downloading {}: {}%</source>
+        <translation>در حال دانلود {}: {}٪</translation>
+    </message>
+    <message>
+        <location filename="../waytouch.py" line="607"/>
+        <source>Downloading {}…</source>
+        <translation>در حال دانلود {}…</translation>
+    </message>
+    <message>
+        <location filename="../waytouch.py" line="635"/>
+        <source>Using the local development build.</source>
+        <translation>استفاده از ساخت محلی توسعه.</translation>
+    </message>
+    <message>
+        <location filename="../waytouch.py" line="1141"/>
         <source>Movement preset conflicts with an action key. Rebind that action first.</source>
         <translation>پیش‌تنظیم حرکت با یکی از کلیدهای عملیات تداخل دارد. ابتدا اتصال آن عملیات را تغییر دهید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="923"/>
+        <location filename="../waytouch.py" line="1151"/>
         <source>{} movement preset selected.</source>
         <translation>پیش‌تنظیم حرکت {} انتخاب شد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="929"/>
+        <location filename="../waytouch.py" line="1157"/>
         <source>Stop the controller before changing camera response presets.</source>
         <translation>پیش از تغییر پیش‌تنظیم‌های پاسخ دوربین، کنترلر را متوقف کنید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="947"/>
+        <location filename="../waytouch.py" line="1175"/>
         <source>Unknown camera response preset.</source>
         <translation>پیش‌تنظیم پاسخ دوربین ناشناخته است.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="955"/>
+        <location filename="../waytouch.py" line="1183"/>
         <source>{} camera response selected (rate cap {} Hz). Save the profile to keep it.</source>
         <translation>پاسخ دوربین {} انتخاب شد (سقف نرخ {} هرتز). برای نگه‌داشتن، پروفایل را ذخیره کنید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="963"/>
+        <location filename="../waytouch.py" line="1191"/>
         <source>Stop the controller before changing mouse presets.</source>
         <translation>پیش از تغییر پیش‌تنظیم‌های ماوس، کنترلر را متوقف کنید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="980"/>
+        <location filename="../waytouch.py" line="1208"/>
         <source>F1 captures or releases the mouse; F2 locks or unlocks camera Aim while captured. Mouse-button mappings stay enabled; F3 has no controller action.</source>
         <translation>‏F1 ماوس را می‌گیرد یا آزاد می‌کند؛ F2 هنگام گرفتن ماوس، ایم دوربین را قفل یا آزاد می‌کند. نگاشت دکمه‌های ماوس همیشه فعال است؛ F3 هیچ کنش کنترلی ندارد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="989"/>
+        <location filename="../waytouch.py" line="1217"/>
         <source>Native relative preset selected. Use only with games that capture relative mouse input.</source>
         <translation>پیش‌تنظیم ماوس نسبی بومی انتخاب شد. فقط برای بازی‌هایی که ورودی ماوس نسبی را می‌گیرند استفاده کنید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="991"/>
+        <location filename="../waytouch.py" line="1219"/>
         <source>Unknown mouse preset.</source>
         <translation>پیش‌تنظیم ماوس ناشناخته است.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1009"/>
+        <location filename="../waytouch.py" line="1237"/>
         <source>Stop the controller before changing captured devices.</source>
         <translation>پیش از تغییر دستگاه‌های گرفته‌شده، کنترلر را متوقف کنید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1144"/>
-        <location filename="../waytouch.py" line="2512"/>
+        <location filename="../waytouch.py" line="1373"/>
+        <location filename="../waytouch.py" line="2745"/>
         <source>Stop controller before editing or saving a profile.</source>
         <translation>پیش از ویرایش یا ذخیرهٔ پروفایل، کنترلر را متوقف کنید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1148"/>
+        <location filename="../waytouch.py" line="1377"/>
         <source>Profile directory does not exist: {}</source>
         <translation>پوشهٔ پروفایل وجود ندارد: {}</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1154"/>
+        <location filename="../waytouch.py" line="1383"/>
         <source>Save blocked: {}</source>
         <translation>ذخیره مسدود شد: {}</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1186"/>
+        <location filename="../waytouch.py" line="1415"/>
         <source>Save blocked: Rust validation rejected this profile.</source>
         <translation>ذخیره مسدود شد: اعتبارسنجی Rust این پروفایل را رد کرد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1248"/>
+        <location filename="../waytouch.py" line="1477"/>
         <source>Saved {}; Android conflict backed up. Local layout kept. Press Save again to retry synchronization.</source>
         <translation>{} ذخیره شد؛ از تعارض اندروید پشتیبان گرفته شد و چیدمان محلی نگه داشته شد. برای تلاش دوبارهٔ همگام‌سازی، دوباره ذخیره کنید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1252"/>
+        <location filename="../waytouch.py" line="1481"/>
         <source>Saved {}.</source>
         <translation>{} ذخیره شد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1257"/>
+        <location filename="../waytouch.py" line="1486"/>
         <source>Save failed: {}</source>
         <translation>ذخیره ناموفق بود: {}</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1280"/>
+        <location filename="../waytouch.py" line="1509"/>
         <source>Profile validation passed.</source>
         <translation>اعتبارسنجی پروفایل با موفقیت انجام شد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1280"/>
+        <location filename="../waytouch.py" line="1509"/>
         <source>Profile invalid: {}</source>
         <translation>پروفایل نامعتبر است: {}</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1286"/>
+        <location filename="../waytouch.py" line="1515"/>
         <source>Host binary is missing. Run Build / verify.</source>
         <translation>فایل اجرایی میزبان وجود ندارد. «ساخت / بررسی» را اجرا کنید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1291"/>
+        <location filename="../waytouch.py" line="1520"/>
         <source>Profile validation failed:
 {}</source>
         <translation>اعتبارسنجی پروفایل ناموفق بود:
 {}</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1295"/>
+        <location filename="../waytouch.py" line="1524"/>
         <source>No stable keyboard/mouse assignment. Open Input devices and run Discover &amp; configure.</source>
         <translation>هیچ اختصاص پایدار صفحه‌کلید/ماوس وجود ندارد. بخش «دستگاه‌های ورودی» را باز کنید و «کشف و پیکربندی» را اجرا کنید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1303"/>
+        <location filename="../waytouch.py" line="1532"/>
         <source>Configured input devices are missing:
 {}</source>
         <translation>دستگاه‌های ورودی پیکربندی‌شده وجود ندارند:
 {}</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1306"/>
+        <location filename="../waytouch.py" line="1535"/>
         <source>No read permission for input devices:
 {}</source>
         <translation>دسترسی خواندن به دستگاه‌های ورودی وجود ندارد:
 {}</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1314"/>
+        <location filename="../waytouch.py" line="1543"/>
         <source>Waydroid ADB is offline. Connect Android first.</source>
         <translation>‏ADB ویدروید قطع است. ابتدا اندروید را متصل کنید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1317"/>
+        <location filename="../waytouch.py" line="1546"/>
         <source>Android WTCH v2 is not ready. Start/restart the Android server.</source>
         <translation>‏WTCH v2 اندروید آماده نیست. سرور اندروید را راه‌اندازی/راه‌اندازی مجدد کنید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1319"/>
+        <location filename="../waytouch.py" line="1548"/>
         <source>Android SOURCE_MOUSE channel 27186 is not ready. Run scripts/start-server.sh again.</source>
         <translation>کانال SOURCE_MOUSE اندروید روی پورت 27186 آماده نیست. scripts/start-server.sh را دوباره اجرا کنید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1339"/>
+        <location filename="../waytouch.py" line="1568"/>
         <source>Android layout sync channel 27184 is not ready or returned an invalid revisioned profile.</source>
         <translation>کانال همگام‌سازی چیدمان اندروید روی پورت 27184 آماده نیست یا پروفایلی با نسخه‌بندی نامعتبر برگرداند.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1341"/>
+        <location filename="../waytouch.py" line="1570"/>
         <source>Android connection preflight failed: {}</source>
         <translation>بررسی‌های پیش‌ازشروع اتصال اندروید ناموفق بود: {}</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1342"/>
+        <location filename="../waytouch.py" line="1571"/>
         <source>Preflight checks passed.</source>
         <translation>بررسی‌های پیش‌ازشروع با موفقیت انجام شد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1384"/>
+        <location filename="../waytouch.py" line="1613"/>
         <source>Android/input link interrupted; WayTouch is reconnecting automatically…</source>
         <translation>پیوند اندروید/ورودی قطع شد؛ WayTouch به‌طور خودکار دوباره متصل می‌شود…</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1389"/>
+        <location filename="../waytouch.py" line="1618"/>
         <source>Android connection restored; press F1 to capture the mouse.</source>
         <translation>اتصال اندروید برقرار شد؛ برای گرفتن ماوس F1 را بفشارید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1393"/>
+        <location filename="../waytouch.py" line="1622"/>
         <source>Mouse captured by Android.</source>
         <translation>ماوس به اندروید منتقل شد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1397"/>
+        <location filename="../waytouch.py" line="1626"/>
         <source>Mouse released to the host; Android link remains connected.</source>
         <translation>ماوس به میزبان برگردانده شد؛ پیوند اندروید متصل باقی می‌ماند.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1401"/>
+        <location filename="../waytouch.py" line="1630"/>
         <source>Camera Aim is locked (F2). Press F2 again to unlock.</source>
         <translation>ایم دوربین قفل است (F2). برای آزادسازی، دوباره F2 را بفشارید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1404"/>
+        <location filename="../waytouch.py" line="1633"/>
         <source>Camera Aim is unlocked.</source>
         <translation>ایم دوربین آزاد شد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1438"/>
+        <location filename="../waytouch.py" line="1667"/>
         <source>Checking profile, input devices and Android channels…</source>
         <translation>در حال بررسی پروفایل، دستگاه‌های ورودی و کانال‌های اندروید…</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1453"/>
+        <location filename="../waytouch.py" line="1682"/>
         <source>Controller start cancelled.</source>
         <translation>شروع کنترلر لغو شد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1496"/>
+        <location filename="../waytouch.py" line="1726"/>
         <source>Controller could not start.</source>
         <translation>کنترلر نتوانست شروع شود.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1526"/>
+        <location filename="../waytouch.py" line="1756"/>
         <source>Controller stopped; physical input devices released.</source>
         <translation>کنترلر متوقف شد؛ دستگاه‌های ورودی فیزیکی آزاد شدند.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1540"/>
+        <location filename="../waytouch.py" line="1770"/>
         <source>Cancelling controller start after current checks finish.</source>
         <translation>شروع کنترلر پس از پایان بررسی‌های جاری لغو می‌شود.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1588"/>
+        <location filename="../waytouch.py" line="1818"/>
         <source>Waydroid ADB is offline; attempting automatic reconnection…</source>
         <translation>‏ADB ویدروید قطع است؛ تلاش برای اتصال دوبارهٔ خودکار…</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1609"/>
+        <location filename="../waytouch.py" line="1839"/>
         <source>ADB is connected, but WTCH v2 has not reported READY; restarting Android IPC.</source>
         <translation>‏ADB متصل است، اما WTCH v2 آماده‌بودن خود را اعلام نکرده است؛ راه‌اندازی دوبارهٔ IPC اندروید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1618"/>
+        <location filename="../waytouch.py" line="1848"/>
         <source>Android SOURCE_MOUSE has not reported READY; restarting Android IPC.</source>
         <translation>‏SOURCE_MOUSE اندروید آماده‌بودن خود را اعلام نکرده است؛ راه‌اندازی دوبارهٔ IPC اندروید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1693"/>
+        <location filename="../waytouch.py" line="1923"/>
         <source>Stop input capture before restarting Android server.</source>
         <translation>پیش از راه‌اندازی دوبارهٔ سرور اندروید، دریافت ورودی را متوقف کنید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1726"/>
+        <location filename="../waytouch.py" line="1956"/>
         <source>waydroid adb connect failed; automatic retry is rate-limited.</source>
         <translation>اجرای waydroid adb connect ناموفق بود؛ تلاش دوبارهٔ خودکار محدود به نرخ است.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1738"/>
+        <location filename="../waytouch.py" line="1968"/>
         <source>Android server launch failed; inspect the activity log.</source>
         <translation>راه‌اندازی سرور اندروید ناموفق بود; گزارش فعالیت را بررسی کنید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1740"/>
+        <location filename="../waytouch.py" line="1970"/>
         <source>Android server launch script completed; checking readiness…</source>
         <translation>اسکریپت راه‌اندازی سرور اندروید کامل شد; در حال بررسی آماده‌بودن…</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1746"/>
+        <location filename="../waytouch.py" line="1976"/>
         <source>Build is already running.</source>
         <translation>ساخت از قبل در حال اجراست.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1749"/>
+        <location filename="../waytouch.py" line="1979"/>
         <source>Stop input capture before rebuilding.</source>
         <translation>پیش از ساخت دوباره، دریافت ورودی را متوقف کنید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1767"/>
+        <location filename="../waytouch.py" line="1997"/>
         <source>Build and all configured checks passed.</source>
         <translation>ساخت و همهٔ بررسی‌های پیکربندی‌شده با موفقیت انجام شد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1769"/>
+        <location filename="../waytouch.py" line="1999"/>
         <source>Build failed with exit code {}; inspect the log.</source>
         <translation>ساخت با کد خروج {} شکست خورد؛ گزارش را بررسی کنید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1774"/>
+        <location filename="../waytouch.py" line="2005"/>
         <source>Build the Rust host before scanning input devices.</source>
         <translation>پیش از بررسی دستگاه‌های ورودی، میزبان Rust را بسازید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1793"/>
+        <location filename="../waytouch.py" line="2024"/>
         <source>No input-device output.</source>
         <translation>هیچ خروجی از دستگاه ورودی دریافت نشد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1795"/>
+        <location filename="../waytouch.py" line="2026"/>
         <source>Input device scan completed.</source>
         <translation>بررسی دستگاه‌های ورودی کامل شد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1795"/>
+        <location filename="../waytouch.py" line="2026"/>
         <source>Device scan failed.</source>
         <translation>بررسی دستگاه ناموفق بود.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1800"/>
+        <location filename="../waytouch.py" line="2031"/>
         <source>Stop the controller before discovering or changing input devices.</source>
         <translation>پیش از کشف یا تغییر دستگاه‌های ورودی، کنترلر را متوقف کنید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1803"/>
+        <location filename="../waytouch.py" line="2034"/>
         <source>Save or discard profile edits before applying device discovery.</source>
         <translation>پیش از اعمال کشف دستگاه، ویرایش‌های پروفایل را ذخیره یا دور بریزید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1806"/>
+        <location filename="../waytouch.py" line="2038"/>
         <source>Build the Rust host before discovering input devices.</source>
         <translation>پیش از کشف دستگاه‌های ورودی، میزبان Rust را بسازید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1817"/>
+        <location filename="../waytouch.py" line="2049"/>
         <source>Discovering stable keyboard, mouse and touchpad links…</source>
         <translation>در حال کشف پیوندهای پایدار صفحه‌کلید، ماوس و تاچ‌پد…</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1828"/>
+        <location filename="../waytouch.py" line="2060"/>
         <source>Device discovery returned no output.</source>
         <translation>کشف دستگاه هیچ خروجی نداشت.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1834"/>
+        <location filename="../waytouch.py" line="2066"/>
         <source>Device discovery failed. Connect a keyboard and relative mouse with stable udev links; inspect the log.</source>
         <translation>کشف دستگاه ناموفق بود. صفحه‌کلید و ماوس نسبی با پیوندهای پایدار udev متصل کنید؛ گزارش را بررسی کنید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1848"/>
+        <location filename="../waytouch.py" line="2080"/>
         <source>Discovery applied: {} keyboard, {} mouse and {} suppress-only link(s). Validate the profile before starting.</source>
         <translation>کشف اعمال شد: {} صفحه‌کلید، {} ماوس و {} پیوند فقط-سرکوب. پیش از شروع، پروفایل را اعتبارسنجی کنید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1853"/>
+        <location filename="../waytouch.py" line="2085"/>
         <source>Discovery completed, but profile reload failed: {}</source>
         <translation>کشف کامل شد، اما بارگذاری دوبارهٔ پروفایل ناموفق بود: {}</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1859"/>
+        <location filename="../waytouch.py" line="2091"/>
         <source>Stop controller before the standalone virtual mouse test.</source>
         <translation>پیش از آزمایش مستقل ماوس مجازی، کنترلر را متوقف کنید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1864"/>
+        <location filename="../waytouch.py" line="2097"/>
         <source>Build the Rust host first.</source>
         <translation>ابتدا میزبان Rust را بسازید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1881"/>
+        <location filename="../waytouch.py" line="2114"/>
         <source>Virtual mouse test completed.</source>
         <translation>آزمایش ماوس مجازی کامل شد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1881"/>
+        <location filename="../waytouch.py" line="2114"/>
         <source>Virtual mouse test failed; inspect log.</source>
         <translation>آزمایش ماوس مجازی ناموفق بود؛ گزارش را بررسی کنید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1931"/>
+        <location filename="../waytouch.py" line="2164"/>
         <source>Package names look like com.example.game.</source>
         <translation>نام بسته‌ها شبیه com.example.game است.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1959"/>
+        <location filename="../waytouch.py" line="2192"/>
         <source>Foreground Android package: {}</source>
         <translation>بسته اندروید در پیش‌زمینه: {}</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1960"/>
+        <location filename="../waytouch.py" line="2193"/>
         <source>No foreground Android game package was detected.</source>
         <translation>هیچ بسته بازی اندروید در پیش‌زمینه تشخیص داده نشد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1973"/>
+        <location filename="../waytouch.py" line="2206"/>
         <source>Auto profile selection by game package enabled.</source>
         <translation>انتخاب خودکار پروفایل بر اساس بسته بازی فعال شد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="1976"/>
+        <location filename="../waytouch.py" line="2209"/>
         <source>Auto profile selection disabled.</source>
         <translation>انتخاب خودکار پروفایل غیرفعال شد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2054"/>
+        <location filename="../waytouch.py" line="2287"/>
         <source>Game {} detected, but unsaved profile edits exist. Save or discard them to switch.</source>
         <translation>بازی {} تشخیص داده شد، اما تغییرات ذخیره‌نشده پروفایل وجود دارد. برای جابه‌جایی آن‌ها را ذخیره یا لغو کنید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2066"/>
+        <location filename="../waytouch.py" line="2299"/>
         <source>Game changed to {}; releasing input before switching profile…</source>
         <translation>بازی به {} تغییر کرد؛ آزادسازی ورودی پیش از تغییر پروفایل…</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2071"/>
+        <location filename="../waytouch.py" line="2304"/>
         <source>Profile switched to {} for {}.</source>
         <translation>پروفایل برای {} به {} تغییر کرد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2086"/>
+        <location filename="../waytouch.py" line="2319"/>
         <source>Profile switched after input release; restarting controller…</source>
         <translation>پروفایل پس از آزادسازی ورودی تغییر کرد؛ اجرای مجدد کنترلر…</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2231"/>
+        <location filename="../waytouch.py" line="2464"/>
         <source>Control size must be two values in (0, 1].</source>
         <translation>اندازه کنترل باید دو مقدار در بازه (۰، ۱] باشد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2235"/>
+        <location filename="../waytouch.py" line="2468"/>
         <source>Opacity must be between 0 and 1.</source>
         <translation>شفافیت باید بین ۰ و ۱ باشد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2241"/>
+        <location filename="../waytouch.py" line="2474"/>
         <source>Activation must be hold, toggle or pulse.</source>
         <translation>فعال‌سازی باید نگه‌داشتن، تغییر وضعیت یا ضربه‌ای باشد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2250"/>
+        <location filename="../waytouch.py" line="2483"/>
         <source>This control type needs a keyboard or mouse binding.</source>
         <translation>این نوع کنترل به اتصال کیبورد یا ماوس نیاز دارد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2254"/>
+        <location filename="../waytouch.py" line="2487"/>
         <source>This input code is invalid or reserved.</source>
         <translation>این کد ورودی نامعتبر یا رزروشده است.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2259"/>
+        <location filename="../waytouch.py" line="2492"/>
         <source>This key is assigned to the D-Pad.</source>
         <translation>این کلید به دی‌پد اختصاص یافته است.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2263"/>
+        <location filename="../waytouch.py" line="2496"/>
         <source>Control configuration must be an object.</source>
         <translation>پیکربندی کنترل باید یک شیء باشد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2276"/>
+        <location filename="../waytouch.py" line="2509"/>
         <source>Unknown control field: {}</source>
         <translation>فیلد ناشناخته کنترل: {}</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2314"/>
+        <location filename="../waytouch.py" line="2547"/>
         <source>Control &apos;{}&apos; removed.</source>
         <translation>کنترل &apos;{}&apos; حذف شد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2356"/>
+        <location filename="../waytouch.py" line="2589"/>
         <source>Duplicated &apos;{}&apos; as &apos;{}&apos;.</source>
         <translation>از &apos;{}&apos; نسخه &apos;{}&apos; ساخته شد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2380"/>
+        <location filename="../waytouch.py" line="2613"/>
         <source>Control scheme &apos;{}&apos; selected.</source>
         <translation>طرح کنترل &apos;{}&apos; انتخاب شد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2387"/>
+        <location filename="../waytouch.py" line="2620"/>
         <source>Scheme</source>
         <translation>طرح</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2424"/>
+        <location filename="../waytouch.py" line="2657"/>
         <source>A profile must keep at least one control scheme.</source>
         <translation>پروفایل باید حداقل یک طرح کنترل داشته باشد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2427"/>
+        <location filename="../waytouch.py" line="2660"/>
         <source>Switch to another scheme before deleting the active one.</source>
         <translation>پیش از حذف طرح فعال، به طرح دیگری بروید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2519"/>
-        <location filename="../waytouch.py" line="2564"/>
-        <location filename="../waytouch.py" line="2601"/>
+        <location filename="../waytouch.py" line="2752"/>
+        <location filename="../waytouch.py" line="2797"/>
+        <location filename="../waytouch.py" line="2834"/>
         <source>Profile name must not be empty.</source>
         <translation>نام پروفایل نباید خالی باشد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2540"/>
-        <location filename="../waytouch.py" line="2551"/>
+        <location filename="../waytouch.py" line="2773"/>
+        <location filename="../waytouch.py" line="2784"/>
         <source>Profile creation failed: {}</source>
         <translation>ساخت پروفایل ناموفق بود: {}</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2545"/>
+        <location filename="../waytouch.py" line="2778"/>
         <source>Profile creation blocked by validation.</source>
         <translation>ساخت پروفایل توسط اعتبارسنجی مسدود شد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2554"/>
+        <location filename="../waytouch.py" line="2787"/>
         <source>Created profile {}.</source>
         <translation>پروفایل {} ساخته شد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2560"/>
-        <location filename="../waytouch.py" line="2597"/>
+        <location filename="../waytouch.py" line="2793"/>
+        <location filename="../waytouch.py" line="2830"/>
         <source>Stop the controller before editing profiles.</source>
         <translation>برای ویرایش پروفایل‌ها ابتدا کنترلر را متوقف کنید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2575"/>
-        <location filename="../waytouch.py" line="2584"/>
+        <location filename="../waytouch.py" line="2808"/>
+        <location filename="../waytouch.py" line="2817"/>
         <source>Rename failed: {}</source>
         <translation>تغییر نام ناموفق بود: {}</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2591"/>
+        <location filename="../waytouch.py" line="2824"/>
         <source>Renamed profile to {}.</source>
         <translation>نام پروفایل به {} تغییر یافت.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2610"/>
-        <location filename="../waytouch.py" line="2617"/>
+        <location filename="../waytouch.py" line="2843"/>
+        <location filename="../waytouch.py" line="2850"/>
         <source>Duplicate failed: {}</source>
         <translation>تکثیر ناموفق بود: {}</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2620"/>
+        <location filename="../waytouch.py" line="2853"/>
         <source>Duplicated profile as {}.</source>
         <translation>پروفایل به‌صورت {} تکثیر شد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2626"/>
+        <location filename="../waytouch.py" line="2859"/>
         <source>Stop the controller before deleting profiles.</source>
         <translation>برای حذف پروفایل‌ها ابتدا کنترلر را متوقف کنید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2632"/>
+        <location filename="../waytouch.py" line="2865"/>
         <source>The default template profile cannot be deleted.</source>
         <translation>پروفایل قالب پیش‌فرض قابل حذف نیست.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2635"/>
+        <location filename="../waytouch.py" line="2868"/>
         <source>Switch to another profile before deleting the active one.</source>
         <translation>پیش از حذف پروفایل فعال، به پروفایل دیگری بروید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2640"/>
+        <location filename="../waytouch.py" line="2873"/>
         <source>Delete failed: {}</source>
         <translation>حذف ناموفق بود: {}</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2643"/>
+        <location filename="../waytouch.py" line="2876"/>
         <source>Deleted profile {}.</source>
         <translation>پروفایل {} حذف شد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2649"/>
+        <location filename="../waytouch.py" line="2882"/>
         <source>Stop the controller before importing profiles.</source>
         <translation>برای ورود پروفایل‌ها ابتدا کنترلر را متوقف کنید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2653"/>
+        <location filename="../waytouch.py" line="2886"/>
         <source>Import file does not exist: {}</source>
         <translation>فایل ورودی وجود ندارد: {}</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2661"/>
-        <location filename="../waytouch.py" line="2673"/>
+        <location filename="../waytouch.py" line="2894"/>
+        <location filename="../waytouch.py" line="2906"/>
         <source>Import failed: {}</source>
         <translation>ورود ناموفق بود: {}</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2666"/>
+        <location filename="../waytouch.py" line="2899"/>
         <source>Import blocked: Rust validation rejected this profile.</source>
         <translation>ورود مسدود شد: اعتبارسنجی Rust این پروفایل را رد کرد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2676"/>
+        <location filename="../waytouch.py" line="2909"/>
         <source>Imported {} as {}.</source>
         <translation>{} به‌صورت {} وارد شد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2685"/>
+        <location filename="../waytouch.py" line="2918"/>
         <source>Profile does not exist: {}</source>
         <translation>پروفایل وجود ندارد: {}</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2699"/>
+        <location filename="../waytouch.py" line="2932"/>
         <source>Export failed: {}</source>
         <translation>خروج ناموفق بود: {}</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2701"/>
+        <location filename="../waytouch.py" line="2934"/>
         <source>Exported profile to {}.</source>
         <translation>پروفایل به {} صادر شد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2725"/>
+        <location filename="../waytouch.py" line="2958"/>
         <source>Backed up {} profile(s) to {}.</source>
         <translation>از {} پروفایل در {} پشتیبان گرفته شد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2728"/>
+        <location filename="../waytouch.py" line="2961"/>
         <source>Backup failed: {}</source>
         <translation>پشتیبان‌گیری ناموفق بود: {}</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2746"/>
+        <location filename="../waytouch.py" line="2979"/>
         <source>Stop the controller before restoring a backup.</source>
         <translation>برای بازیابی پشتیبان ابتدا کنترلر را متوقف کنید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2750"/>
+        <location filename="../waytouch.py" line="2983"/>
         <source>Backup folder does not exist.</source>
         <translation>پوشه پشتیبان وجود ندارد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2773"/>
+        <location filename="../waytouch.py" line="3006"/>
         <source>Restored {} profile(s) from backup.</source>
         <translation>{} پروفایل از پشتیبان بازیابی شد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2777"/>
+        <location filename="../waytouch.py" line="3010"/>
         <source>No restorable profiles were found in this backup.</source>
         <translation>هیچ پروفایل قابل بازیابی در این پشتیبان پیدا نشد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2783"/>
+        <location filename="../waytouch.py" line="3016"/>
         <source>Stop the controller before resetting profiles.</source>
         <translation>برای بازنشانی پروفایل‌ها ابتدا کنترلر را متوقف کنید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2814"/>
+        <location filename="../waytouch.py" line="3047"/>
         <source>Reset failed: {}</source>
         <translation>بازنشانی ناموفق بود: {}</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="2824"/>
+        <location filename="../waytouch.py" line="3057"/>
         <source>Profile {} reset to the default layout.</source>
         <translation>پروفایل {} به چیدمان پیش‌فرض بازنشانی شد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="3007"/>
+        <location filename="../waytouch.py" line="3240"/>
         <source>Reverted to the last saved profile.</source>
         <translation>به آخرین پروفایل ذخیره‌شده بازگردانده شد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="3047"/>
+        <location filename="../waytouch.py" line="3280"/>
         <source>Screen capture unavailable: {}</source>
         <translation>گرفتن تصویر صفحه در دسترس نیست: {}</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="3051"/>
+        <location filename="../waytouch.py" line="3284"/>
         <source>Screen capture failed. Start Waydroid, connect ADB and open the game first.</source>
         <translation>گرفتن تصویر صفحه ناموفق بود. ابتدا Waydroid را اجرا، ADB را متصل و بازی را باز کنید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="3068"/>
+        <location filename="../waytouch.py" line="3301"/>
         <source>Open the Controls Editor to preview the live screen.</source>
         <translation>برای پیش‌نمایش صفحه زنده، ویرایشگر کنترل‌ها را باز کنید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="3091"/>
+        <location filename="../waytouch.py" line="3324"/>
         <source>Live screen preview enabled (1.2 s refresh).</source>
         <translation>پیش‌نمایش صفحه زنده فعال شد (به‌روزرسانی ۱٫۲ ثانیه‌ای).</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="3096"/>
+        <location filename="../waytouch.py" line="3329"/>
         <source>Live screen preview stopped.</source>
         <translation>پیش‌نمایش صفحه زنده متوقف شد.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="3194"/>
+        <location filename="../waytouch.py" line="3427"/>
         <source>Android display is unavailable. Start Waydroid and the Android service first.</source>
         <translation>نمایشگر اندروید در دسترس نیست. ابتدا Waydroid و سرویس اندروید را اجرا کنید.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="3201"/>
+        <location filename="../waytouch.py" line="3434"/>
         <source>Display already matches Android: %1 × %2 (rotation %3).</source>
         <translation>نمایشگر از قبل با اندروید مطابقت دارد: %1 × %2 (چرخش %3).</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="3212"/>
+        <location filename="../waytouch.py" line="3447"/>
         <source>Display synced from Android: %1 × %2 (rotation %3).</source>
         <translation>نمایشگر از اندروید همگام شد: %1 × %2 (چرخش %3).</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="3028"/>
+        <location filename="../waytouch.py" line="3261"/>
         <source>Screen capture could not be saved: {}</source>
         <translation>تصویر صفحه ذخیره نشد: {}</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="3056"/>
+        <location filename="../waytouch.py" line="3289"/>
         <source>Captured the live Android screen.</source>
         <translation>تصویر زنده صفحه اندروید گرفته شد.</translation>
     </message>
@@ -3050,7 +3140,7 @@ bash scripts/setup-input-permissions.sh
 <context>
     <name>_PreflightWorker</name>
     <message>
-        <location filename="../waytouch.py" line="174"/>
+        <location filename="../waytouch.py" line="180"/>
         <source>Preflight failed unexpectedly: {}</source>
         <translation>بررسی‌های پیش‌ازشروع به‌طور غیرمنتظره شکست خورد: {}</translation>
     </message>
@@ -3058,17 +3148,17 @@ bash scripts/setup-input-permissions.sh
 <context>
     <name>_StatusProbeWorker</name>
     <message>
-        <location filename="../waytouch.py" line="218"/>
+        <location filename="../waytouch.py" line="224"/>
         <source>Android IPC authentication/forward check failed: {}</source>
         <translation>بررسی احراز هویت/هدایت IPC اندروید ناموفق بود: {}</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="226"/>
+        <location filename="../waytouch.py" line="232"/>
         <source>WTCH v2 is ready, but revisioned layout channel 27184 is unavailable.</source>
         <translation>‏WTCH v2 آماده است، اما کانال چیدمان نسخه‌دار روی پورت 27184 در دسترس نیست.</translation>
     </message>
     <message>
-        <location filename="../waytouch.py" line="231"/>
+        <location filename="../waytouch.py" line="237"/>
         <source>ADB + WTCH v2 + layout sync are ready (revision {}).</source>
         <translation>‏ADB و WTCH v2 و همگام‌سازی چیدمان آماده‌اند (نسخه {}).</translation>
     </message>

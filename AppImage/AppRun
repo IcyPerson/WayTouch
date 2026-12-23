@@ -26,6 +26,9 @@ done
 export WAYTOUCH_ROOT="$PROJECT"
 export WAYTOUCH_PROFILE_DIR="$PROFILE_HOME"
 export WAYTOUCH_LOCAL_LAYOUT_FILE="${WAYTOUCH_LOCAL_LAYOUT_FILE:-$STATE_DIR/default-layout.json}"
+# The bundled standalone binary doubles as the stdlib release-manager CLI so
+# runtime scripts never depend on a system Python installation.
+export WAYTOUCH_BUNDLED_PYTHON="$APP_LIB/waytouch.bin"
 
 if [[ -d "$APP_LIB/PySide6/Qt/plugins" ]]; then
   export QT_PLUGIN_PATH="$APP_LIB/PySide6/Qt/plugins"
@@ -39,6 +42,8 @@ export LD_LIBRARY_PATH="$APP_LIB:$APP_LIB/PySide6/Qt/lib${LD_LIBRARY_PATH:+:$LD_
 
 if [[ "${WAYTOUCH_SMOKE_TEST:-0}" == 1 ]]; then
   export QT_QPA_PLATFORM=offscreen
+  # Smoke tests must pass offline and without Waydroid/ADB.
+  export WAYTOUCH_NO_UPDATE=1
 fi
 
 exec "$APP_LIB/waytouch.bin" "$@"

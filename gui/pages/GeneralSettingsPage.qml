@@ -124,6 +124,38 @@ Item {
 
             Card {
                 Layout.fillWidth: true
+                heading: qsTr("Application updates")
+                subtitle: qsTr("Runtime components are downloaded from official GitHub Releases into a versioned user directory; the AppImage mount is never modified.")
+
+                ToggleRow {
+                    Layout.fillWidth: true
+                    label: qsTr("Check for updates automatically")
+                    description: qsTr("Runs at startup in the background. Previously verified releases remain available offline.")
+                    checked: wayTouchApi.autoUpdateCheck
+                    onToggled: function(value) { wayTouchApi.setAutoUpdateCheck(value) }
+                }
+                GridLayout {
+                    Layout.fillWidth: true
+                    columns: 2
+                    columnSpacing: 16
+                    rowSpacing: 8
+                    Text { text: qsTr("Runtime version"); color: Theme.muted; font.pixelSize: Theme.fontSmall }
+                    Text { text: (wayTouchApi.runtimeVersion || qsTr("none")) + " (" + (wayTouchApi.runtimeSource || "none") + ")"; color: Theme.text; font.family: Theme.mono; font.pixelSize: Theme.fontSmall; wrapMode: Text.WrapAnywhere; Layout.fillWidth: true }
+                    Text { text: qsTr("Active host"); color: Theme.muted; font.pixelSize: Theme.fontSmall }
+                    Text { text: wayTouchApi.runtimeHostPath; color: Theme.text; font.family: Theme.mono; font.pixelSize: Theme.fontSmall; wrapMode: Text.WrapAnywhere; Layout.fillWidth: true }
+                    Text { text: qsTr("Update status"); color: Theme.muted; font.pixelSize: Theme.fontSmall }
+                    Text { text: wayTouchApi.runtimeMessage; color: Theme.text; font.pixelSize: Theme.fontSmall; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                }
+                ActionButton {
+                    text: wayTouchApi.updateInProgress ? qsTr("Checking for updates…") : qsTr("Check for updates now")
+                    enabled: !wayTouchApi.updateInProgress
+                    tone: "primary"
+                    onClicked: wayTouchApi.checkForUpdates()
+                }
+            }
+
+            Card {
+                Layout.fillWidth: true
                 heading: qsTr("Maintenance")
 
                 Flow {

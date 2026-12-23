@@ -59,10 +59,10 @@ The supported deployment target remains Linux x86_64 + Waydroid. Compatibility w
 
 ### 3. Installation and updates
 
-- [ ] Provide a supported Linux installation path with dependency checks and rollback.
-- [ ] Provide a signed Android APK release with a stable signing identity.
-- [ ] Verify upgrade-in-place and downgrade behavior, including profile and token migration.
-- [ ] Produce checksums and a release manifest for every artifact.
+- [x] Provide a supported Linux installation path with dependency checks and rollback. (AppImage bootstrapper downloads verified runtime components into `$XDG_DATA_HOME/waytouch/releases/<version>/` with atomic `current`/`previous` activation and rollback; offline startup uses the last verified cache.)
+- [x] Provide a signed Android APK release with a stable signing identity. (Release workflow signs with the persistent `WAYTOUCH_RELEASE_*` keystore when configured; otherwise it publishes a clearly named `waytouch-editor-debug.apk` testing build. Device-side upgrade safety and signature-conflict handling are covered by fixture tests.)
+- [x] Verify upgrade-in-place and downgrade behavior, including profile and token migration. (Automated tests cover profile/UI settings/token preservation, APK version comparison, `adb install -r`, signature conflict and rollback; real Waydroid device validation is still pending.)
+- [x] Produce checksums and a release manifest for every artifact. (`release-manifest.json` + `SHA256SUMS` generated with real hashes by `scripts/generate-release-manifest.py` and published for every stable tag.)
 - [ ] Test installation on a clean CachyOS/Arch environment and at least one other supported Linux distribution.
 
 **Exit criterion:** a new user can install, configure, update and roll back without manually reconstructing build dependencies.
@@ -87,10 +87,10 @@ The supported deployment target remains Linux x86_64 + Waydroid. Compatibility w
 
 ### 6. Legal and release management
 
-- [ ] Define semantic versioning, changelog policy and release branches.
-- [ ] Build a tag-triggered release pipeline that signs artifacts only from protected release workflows.
-- [ ] Publish signed artifacts, checksums, release notes and rollback instructions.
-- [ ] Define whether the product is open-source, source-available, or distributed under a commercial license.
+- [x] Define semantic versioning, changelog policy and release branches. (`scripts/release.sh` supports `patch`, `minor`, `major`, `--version X.Y.Z`; `scripts/check-version-sync.py` enforces one version across Cargo, Cargo.lock, AndroidManifest and `release_manager.py`.)
+- [x] Build a tag-triggered release pipeline that signs artifacts only from protected release workflows. (Single `.github/workflows/release.yml` on stable `v*` tags / manual existing-tag retry, pinned toolchains, `contents: write`, concurrency guard; signing secrets stay out of pull-request CI.)
+- [x] Publish signed artifacts, checksums, release notes and rollback instructions. (AppImage, Host, DEX, APK, manifest, SHA256SUMS, RELEASE-NOTES.md; offline cache + `previous` release rollback.)
+- [x] Define whether the product is open-source, source-available, or distributed under a commercial license. (MIT, see LICENSE/NOTICE.md.)
 
 **Exit criterion:** users can identify the exact terms, version, provenance and integrity of every release.
 

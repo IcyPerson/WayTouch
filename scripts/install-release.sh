@@ -37,18 +37,18 @@ done
   echo "This release bundle targets Linux x86_64; detected: $(uname -m)." >&2
   exit 1
 }
-[[ -x "$ROOT/rust-host/target/release/waytouch-host" ]] || {
-  echo "Release host binary is missing from: $ROOT" >&2
-  exit 1
-}
-[[ -f "$ROOT/android-server/build/dex/classes.dex" ]] || {
-  echo "Android server DEX is missing from the release bundle." >&2
-  exit 1
-}
-[[ -f "$ROOT/android-editor/build/waytouch-editor.apk" ]] || {
-  echo "Android editor APK is missing from the release bundle." >&2
-  exit 1
-}
+# Runtime components are versioned separately and fetched by the release
+# manager from GitHub Releases; the source checkout installer only needs the
+# desktop application itself. Local development builds are still used when
+# present because gui/release_manager.py resolves the development fallback.
+for component in \
+  "rust-host/target/release/waytouch-host" \
+  "android-server/build/dex/classes.dex" \
+  "android-editor/build/waytouch-editor.apk"; do
+  if [[ ! -e "$ROOT/$component" ]]; then
+    echo "Note: $component is not bundled; it will be resolved from the active release runtime or built with 'make build'."
+  fi
+done
 command -v python3 >/dev/null 2>&1 || {
   echo "Python 3 is required. Install Python 3.10 or newer and retry." >&2
   exit 1

@@ -82,21 +82,26 @@ jobs:
 
       - name: Install pinned Rust toolchain
         run: |
-          rustup toolchain install 1.99.1 --profile minimal \
+          # shellcheck source=scripts/build-versions.sh
+          source scripts/build-versions.sh
+          rustup toolchain install "$WAYTOUCH_RUST_VERSION" --profile minimal \
             --component rustfmt \
             --component clippy
+          rustup override set "$WAYTOUCH_RUST_VERSION"
 
       - name: Set up Android SDK command-line tools
         uses: android-actions/setup-android@v4
 
       - name: Install pinned Android SDK packages
         run: |
+          # shellcheck source=scripts/build-versions.sh
+          source scripts/build-versions.sh
           sdkmanager --install \
-            'platforms;android-37.0' \
-            'build-tools;36.0.0'
-          test -f "$ANDROID_HOME/platforms/android-37.0/android.jar"
-          test -x "$ANDROID_HOME/build-tools/36.0.0/aapt"
-          test -x "$ANDROID_HOME/build-tools/36.0.0/apksigner"
+            "platforms;android-$WAYTOUCH_ANDROID_PLATFORM" \
+            "build-tools;$WAYTOUCH_BUILD_TOOLS"
+          test -f "$ANDROID_HOME/platforms/android-$WAYTOUCH_ANDROID_PLATFORM/android.jar"
+          test -x "$ANDROID_HOME/build-tools/$WAYTOUCH_BUILD_TOOLS/aapt"
+          test -x "$ANDROID_HOME/build-tools/$WAYTOUCH_BUILD_TOOLS/apksigner"
 
       - name: Prepare project-local developer tools
         run: make setup

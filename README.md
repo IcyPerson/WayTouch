@@ -52,7 +52,7 @@ The host handles physical input and mapping. The Android service injects touch a
 | `rust-host/` | Linux input handling, mapping, mouse control, device discovery, and CLI |
 | `android-server/` | Kotlin service that runs in the Waydroid Android environment |
 | `android-editor/` | Android app, notification controls, and on-screen layout editor |
-| `gui/` | PySide6 backend (`waytouch.py`), Qt-free schema model (`waytouch_model.py`), Qt Quick workspace (`main.qml`, `pages/`, `components/`) |
+| `gui/` | PySide6 backend (`waytouch.py`), Qt-free schema model (`waytouch_model.py`), stdlib release manager/bootstrapper (`release_manager.py`), Qt Quick workspace (`main.qml`, `pages/`, `components/`) |
 | `profiles/` | Input bindings, device paths, and control layout settings |
 | `scripts/` | Build, setup, installation, startup, and device-test scripts |
 | `docs/` | Architecture (`ARCHITECTURE.md`), wire protocols and profile format (`PROTOCOL.md`) |
@@ -83,13 +83,13 @@ The profile defines the action buttons and their bindings. You can change them i
 - Python `3.10+` and PySide6 `6.12.0`
 - `git`, `make`, `curl`, `unzip`, `zip`, a C build toolchain, and Android SDK command-line tools (`sdkmanager`)
 
-Waydroid and ADB are required to install and run WayTouch. They are not needed for the normal local build and device-independent checks.
+These are build requirements. The published AppImage runs without a system Python, Rust, Kotlin or Android SDK; it needs Linux x86_64, Waydroid/ADB (for the Android side) and `openssl` for the session token. Waydroid and ADB are not needed for the normal local build and device-independent checks.
 
 ## Install a published release
 
-The primary Linux download is a **self-contained x86_64 AppImage**. It bundles the Qt desktop interface, Rust host executable, Android service DEX and Android editor APK. Waydroid and ADB remain system requirements; the Android bootstrap script also uses the host's `python3` and `openssl` commands.
+The primary Linux download is the **x86_64 AppImage**, a lightweight GUI and release bootstrapper. It packages the Qt desktop interface and the bundled Python runtime; it does **not** embed the independently versioned Rust Host, Android Server DEX or Android Editor APK.
 
-Download and run the latest version:
+Download the AppImage:
 
 ```bash
 mkdir -p "$HOME/Applications"
@@ -102,35 +102,89 @@ chmod +x "$HOME/Applications/WayTouch-x86_64.AppImage"
 > If this download returns **404**, no release has been published yet. Check the
 > [releases page](https://github.com/IcyPerson/WayTouch/releases), or build from
 > source as described below. A maintainer publishes the next tagged version with
-> `make release`.
+> `bash scripts/release.sh patch` (or `minor`, `major`, `--version X.Y.Z`).
 
-Verify the download against the published checksums:
+You do not need to install Python, Rust, Kotlin or the Android SDK to use the AppImage. Waydroid, ADB, `openssl` and the one-time input-permission setup remain system requirements.
+
+### Startup, automatic release discovery and runtime downloads
+
+On every start with automatic updates enabled (the default), `gui/release_manager.py` runs off the GUI thread and:
+
+1. Loads the cached release metadata and verifies the last installed runtime (manifest, file sizes, SHA-256, executable bit, ELF architecture and `waytouch-host --version`).
+2. Queries `https://api.github.com/repos/IcyPerson/WayTouch/releases/latest`; only published stable `vMAJOR.MINOR.PATCH` releases are accepted (drafts and prereleases are rejected).
+3. Downloads `release-manifest.json` and `SHA256SUMS`, checks that the manifest belongs to that repository/tag and that every component hash agrees with `SHA256SUMS`.
+4. Compares installed and available versions and downloads only missing or outdated assets.
+5. Streams each asset into a private staging directory, resumes `.part` files when possible, verifies size and SHA-256 **before** executing anything, checks the DEX magic, APK ZIP/DEX structure, host ELF `x86_64` architecture and `waytouch-host --version`.
+6. Atomically activates the verified release: `releases/<version>` is renamed into place, then the `current` symlink is replaced; the previous verified release is remembered as `previous`.
+7. Points the desktop backend at the activated Rust Host, and reports the runtime version/source/status in **General Settings → Application updates** and Diagnostics.
+
+Runtime components live in a writable versioned user directory; the read-only AppImage mount (`$APPDIR`) is never modified:
+
+```text
+~/.local/share/waytouch/                 # or $XDG_DATA_HOME/waytouch
+    releases/
+        2.3.0/
+            waytouch-host-linux-x86_64
+            waytouch-server.dex
+            waytouch-editor.apk
+            release-manifest.json
+        2.4.0/
+            waytouch-host-linux-x86_64
+            waytouch-server.dex
+            waytouch-editor.apk   # or waytouch-editor-debug.apk
+            release-manifest.json
+    current  -> releases/2.4.0/
+    previous -> releases/2.3.0/
+```
+
+The release assets are `WayTouch-x86_64.AppImage`, `waytouch-host-linux-x86_64`, `waytouch-server.dex`, `waytouch-editor.apk` (or `waytouch-editor-debug.apk`), `release-manifest.json`, `SHA256SUMS` and `RELEASE-NOTES.md`. The manifest is validated against its schema, repository, tag, asset names and paths; remote metadata is never executed as shell commands.
+
+### Offline operation, failed updates and rollback
+
+- If GitHub is unreachable, the last verified local release starts normally (offline mode). A previously verified `2.3.0` stays usable while an update is unavailable.
+- A failed download, checksum mismatch, malformed manifest, version mismatch or failed activation leaves the previous installation untouched; the update is rejected with the reason shown in the UI/log.
+- At least one older verified release is kept for rollback. The desktop app manages updates from **General Settings → Application updates** with an automatic-check toggle and a **Check for updates now** retry button. `WAYTOUCH_NO_UPDATE=1` disables the startup check; smoke tests run with it set.
+- Manual CLI (source checkout: `.venv/bin/python gui/release_manager.py …`; AppImage: bundled `WayTouch-x86_64.AppImage --release-manager …`):
+
+```bash
+python3 gui/release_manager.py status
+python3 gui/release_manager.py update            # check GitHub and activate latest stable
+python3 gui/release_manager.py update --offline  # use verified cache only
+python3 gui/release_manager.py rollback          # re-activate the previous verified release
+python3 gui/release_manager.py verify-runtime
+python3 gui/release_manager.py resolve-host      # active release host or dev build
+```
+
+Profiles (`$XDG_CONFIG_HOME/waytouch/profiles`, UI settings `ui.json`) and IPC state (`$XDG_STATE_HOME/waytouch`) are never overwritten by an upgrade. Update preferences are stored in `$XDG_CONFIG_HOME/waytouch/update.json` and `ui.json`.
+
+### Android Server, Android Editor and signing modes
+
+- `scripts/start-server.sh` resolves the DEX from the active verified release through the centralized runtime resolver (development builds fall back to `android-server/build/dex/classes.dex`). It preserves the per-session 256-bit IPC token (`0600`), ADB forwarding on ports 27183–27186, WTCH v2 authentication and `WTCH_READY` checks, and reports the runtime release version.
+- When ADB is connected, the release manager checks the installed `com.waytouch.editor` version and runs `adb install -r` only when the installed version differs, then verifies the package. When no device is available, the APK is downloaded and cached and installation is deferred until Waydroid/ADB becomes available.
+- `adb install -r` is never replaced by an automatic uninstall. If Android reports a signature mismatch (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`), the user's existing app and data are left untouched and the UI explains the conflict.
+- **Release-signed APK (`waytouch-editor.apk`, `signing_mode: release`)**: produced when the four `WAYTOUCH_RELEASE_*` signing secrets are configured; upgrades keep working while the same release key is used.
+- **Debug-signed APK (`waytouch-editor-debug.apk`, `signing_mode: debug`)**: published when release secrets are absent. It is clearly labelled as a testing build and cannot upgrade an app signed with the release key; use a fresh install or a matching release-signed build.
+
+Verify a downloaded AppImage or release asset against the published checksums:
 
 ```bash
 curl -fL https://github.com/IcyPerson/WayTouch/releases/latest/download/SHA256SUMS -o SHA256SUMS
 sha256sum --ignore-missing -c SHA256SUMS
 ```
 
-A portable `waytouch-linux-x86_64.tar.gz` installer bundle is published next to
-the AppImage. `scripts/install-from-release.sh` downloads it, verifies its
-checksum and installs it for the current user; see the bundle's own
-`waytouch/scripts/install-release.sh` for the manual equivalent.
+`SHA256SUMS` includes the manifest, the AppImage and every downloadable component artifact. The legacy source-bundle installer (`scripts/install-release.sh` / `install-from-release.sh`) remains available for developer checkouts but is no longer the primary distribution path.
 
 **Before your first session, complete the one-time [input permissions](#input-permissions-required-once)
 setup.** Without it the controller fails with `Permission denied` on `/dev/input`
 or `/dev/uinput`.
 
-On systems without FUSE support, run it in extract-and-run mode:
+On systems without FUSE support, run the AppImage in extract-and-run mode:
 
 ```bash
 APPIMAGE_EXTRACT_AND_RUN=1 "$HOME/Applications/WayTouch-x86_64.AppImage"
 ```
 
-The AppImage is read-only. Editable profiles are stored under `$XDG_CONFIG_HOME/waytouch/profiles` (normally `~/.config/waytouch/profiles`); Android layout state and the IPC token are stored under `$XDG_STATE_HOME/waytouch` (normally `~/.local/state/waytouch`). Updating or replacing the AppImage does not remove these files.
-
 After starting Waydroid and connecting ADB, open the AppImage and use the **Start / restart Android** control in the dashboard.
-
-The release APK is debug-signed until a persistent Android release keystore is configured in the repository's Actions secrets. Debug-signed APKs are suitable for fresh installs and testing; stable APK upgrades require the same release signing key for every version.
 
 ## Input permissions (required once)
 
@@ -219,7 +273,7 @@ Common Makefile targets:
 | `make fmt-check` | Check Rust formatting |
 | `make lint` | Run Clippy with warnings treated as errors |
 | `make android-editor` | Build the debug APK for the Android editor |
-| `make appimage` | Build the self-contained Linux x86_64 AppImage after `make build` |
+| `make appimage` | Build the lightweight Linux x86_64 AppImage bootstrapper after `make build` |
 | `make clean` | Remove generated build outputs |
 
 The main build outputs are:
@@ -232,6 +286,21 @@ android-editor/build/waytouch-editor.apk
 ```
 
 The editor APK uses a local debug signing key. It is intended for development and testing, not public release.
+
+## Releasing a new version
+
+Release commands create one version commit (updating `rust-host/Cargo.toml`, `rust-host/Cargo.lock` and `android-editor/src/main/AndroidManifest.xml`), validate that every product version source agrees, run the complete local build, create an annotated `vX.Y.Z` tag and push the commit and tag atomically:
+
+```bash
+bash scripts/release.sh patch
+bash scripts/release.sh minor
+bash scripts/release.sh major
+bash scripts/release.sh --version X.Y.Z
+```
+
+The tag push triggers the single `.github/workflows/release.yml` workflow (pinned Rust toolchain, JDK 21, pinned Kotlin/R8/Android SDK, `make setup`, `make doctor`, `make build`, `make appimage`). For every stable tag it builds the Rust Host, Android Server DEX, Android Editor APK (release-signed when the `WAYTOUCH_RELEASE_*` secrets exist, otherwise a clearly named debug-signed APK), generates `release-manifest.json` with real SHA-256 hashes, generates `SHA256SUMS`, writes `RELEASE-NOTES.md` and publishes the GitHub Release with all assets only after every check passes. `workflow_dispatch` is supported for retrying an existing stable tag and requires the `tag` input; `gh release upload --clobber` is used only for an existing release of that validated tag. Signing secrets are used only in the release workflow, never in pull-request CI.
+
+Version synchronization is enforced by `scripts/check-version-sync.py` (also run by `make build` and the release workflow): `Cargo.toml`, the tracked `Cargo.lock` `waytouch-host` entry, `AndroidManifest.xml`, `gui/release_manager.py`, the release tag, the manifest, `waytouch-host --version` and the APK `versionName`/`versionCode` must agree. `Cargo.lock` is never deleted or regenerated wholesale for a release; only the `waytouch-host` package version is updated, and all Cargo builds/tests/Clippy run with `--locked`.
 
 ## Run with Waydroid
 
@@ -361,6 +430,26 @@ Press `Ctrl` + `Alt` + `Esc` — this always stops the controller and releases e
 
 The portable default profile starts with an empty device list on purpose. Run **Discover input devices** in the desktop app or `waytouch-host discover --apply <profile.json>`.
 
+**AppImage cannot contact GitHub / works offline with an older version**
+
+WayTouch keeps the last verified release under `~/.local/share/waytouch/releases/`. Offline startup uses that cache. When the network is back, open **General Settings → Application updates → Check for updates now**, or run `python3 gui/release_manager.py update`. Set `WAYTOUCH_NO_UPDATE=1` to skip automatic checks at startup.
+
+**`Update candidate was rejected` / `SHA-256 mismatch` / `manifest` error**
+
+The downloaded release did not match `SHA256SUMS` or `release-manifest.json`, its tag/repository identity was wrong, or a component version disagreed. The previous verified release remains active. Retry later; if GitHub was compromised or an asset was replaced, do not bypass the check. Inspect details in the activity log or `python3 gui/release_manager.py verify-runtime`.
+
+**`INSTALL_FAILED_UPDATE_INCOMPATIBLE` / Android editor signature conflict**
+
+The installed `com.waytouch.editor` was signed with a different key. WayTouch never uninstalls your app automatically. Back up layouts, then either install a build signed with the same release keystore or uninstall `com.waytouch.editor` yourself and retry. A debug-signed APK (`waytouch-editor-debug.apk`) is a testing build and cannot upgrade a release-signed app.
+
+**`WayTouch releases require Linux x86_64`**
+
+Runtime releases target Linux `x86_64` only. Other architectures are rejected before anything is downloaded or executed.
+
+**Android editor was not installed yet**
+
+When ADB is disconnected the APK is cached and installation is deferred. Start Waydroid, connect ADB, and click **Start / restart Android** or run `./scripts/install-android-editor.sh`.
+
 **`profile schema version N is newer than this WayTouch host supports`**
 
 The profile was saved by a newer WayTouch release. Update WayTouch (or remove the `schema_version` bump only if you know the profile does not use new fields).
@@ -371,8 +460,11 @@ The profile was saved by a newer WayTouch release. Update WayTouch (or remove th
 
 - `./rust-host/target/release/waytouch-host bench 10000` — input scheduling benchmark under keyboard/mouse/simultaneous flood (deadline misses, p50/p95/p99 timing error, pointer high-water mark, disconnect recovery).
 - `QT_QPA_PLATFORM=offscreen python gui/test_runtime_services.py` — overlay payload + OVERLAY protocol against a fake authenticated endpoint, live screen preview lifecycle, foreground-package parsing and safe profile auto-switching.
+- `python3 gui/test_release_manager.py` — offline release API parsing, stable/prerelease selection, manifest and checksum validation, interrupted/incomplete downloads, atomic activation, cache reuse, offline startup, rollback, unsupported architecture, host version detection, Android install/defer/signature conflict, profile preservation and development-mode resolution.
+- `python3 scripts/test-release-workflow.py` — release workflow consistency (single workflow, stable tag/manual retry policy, asset list, concurrency, tokens) and end-to-end `release-manifest.json`/`SHA256SUMS` generation from fixture artifacts.
+- `python3 scripts/check-version-sync.py` — centralized version resolver regression check for `Cargo.toml`, `Cargo.lock`, `AndroidManifest.xml` and `release_manager.py`.
 
-- `cargo test --manifest-path rust-host/Cargo.toml` — 131 tests covering protocol framing, control migration, tap/repeat/swipe/zoom/macro timing, rate caps, device loss and layout merging.
+- `cargo test --locked --manifest-path rust-host/Cargo.toml` — 141 tests covering protocol framing, control migration, tap/repeat/swipe/zoom/macro timing, rate caps, device loss and layout merging; the same locked checks are enforced in CI and the release workflow.
 - `QT_QPA_PLATFORM=offscreen python gui/test_profile_model.py` — end-to-end profile manager and control model checks against the real Rust validator.
 - `QT_QPA_PLATFORM=offscreen python gui/test_qml.py` — headless QML load, 8-section navigation and lazy Controls Editor interaction.
 - `QT_QPA_PLATFORM=offscreen WAYTOUCH_UI_LANG=fa python gui/test_i18n.py` — catalog completeness, locale detection and RTL mirroring.

@@ -17,6 +17,7 @@ import shutil
 import socket
 import stat
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -28,9 +29,14 @@ from PySide6.QtCore import (
 )
 
 import waytouch_model as wtm
+import release_manager as rm
 
 ROOT = Path(os.environ.get("WAYTOUCH_ROOT", Path(__file__).resolve().parents[1])).expanduser().resolve()
-HOST = ROOT / "rust-host" / "target" / "release" / "waytouch-host"
+RELEASE_MANAGER = rm.ReleaseManager(root=ROOT)
+# Central runtime resolver: active verified release first, local `make build` binary in development.
+HOST = RELEASE_MANAGER.resolve_host_path(ROOT, allow_dev=True) or (
+    ROOT / "rust-host" / "target" / "release" / "waytouch-host"
+)
 PROFILE_DIR = Path(os.environ.get("WAYTOUCH_PROFILE_DIR", ROOT / "profiles")).expanduser().resolve()
 SERVER_SCRIPT = ROOT / "scripts" / "start-server.sh"
 BUILD_SCRIPT = ROOT / "scripts" / "build.sh"
@@ -232,6 +238,42 @@ class _StatusProbeWorker(QThread):
         )
 
 
+class _ReleaseUpdateWorker(QThread):
+    """Runs GitHub release discovery/downloads off the GUI thread."""
+
+    resultReady = Signal(object)
+    progressChanged = Signal(str, int, int)
+
+    def __init__(
+        self,
+        manager: rm.ReleaseManager,
+        *,
+        version: str | None = None,
+        install_android: bool = True,
+        launch_android: bool = True,
+        force: bool = False,
+    ) -> None:
+        super().__init__()
+        self._manager = manager
+        self._version = version
+        self._install_android = install_android
+        self._launch_android = launch_android
+        self._force = force
+
+    def run(self) -> None:
+        try:
+            state = self._manager.ensure_latest(
+                auto_check=True if self._force else self._manager.auto_check_enabled(),
+                version=self._version,
+                install_android=self._install_android,
+                launch_editor=self._launch_android,
+                progress_by_asset=lambda name, done, total: self.progressChanged.emit(name, done, total),
+            )
+        except Exception as exc:  # Keep worker failures visible to the UI.
+            state = rm.RuntimeState(ok=False, message=str(exc), errors=[str(exc)])
+        self.resultReady.emit(state)
+
+
 class WayTouchBackend(QObject):
     profileChanged = Signal()
     profileFilesChanged = Signal()
@@ -248,6 +290,7 @@ class WayTouchBackend(QObject):
     schemesChanged = Signal()
     profilesChanged = Signal()
     screenCaptureChanged = Signal()
+    releaseChanged = Signal()
     quitRequested = Signal()
 
     def __init__(self, auto_probe: bool = True) -> None:
@@ -289,6 +332,16 @@ class WayTouchBackend(QObject):
         self._screen_capture_path = ""
         self._screen_capture_stamp = 0
         self._ui_settings: dict[str, Any] = self._load_ui_settings()
+        self._runtime_host: Path = HOST
+        self._runtime_version = ""
+        self._runtime_source = ""
+        self._runtime_status = "checking"
+        self._runtime_message = ""
+        self._runtime_directory = ""
+        self._runtime_apk_mode = ""
+        self._runtime_download: dict[str, tuple[int, int]] = {}
+        self._release_thread: _ReleaseUpdateWorker | None = None
+        self._release_started = False
         self._status_polling_was_active = False
         self._overlay_revision = 0
         self._overlay_last_result = ""
@@ -310,6 +363,7 @@ class WayTouchBackend(QObject):
 
         self._load_initial_profile()
         self._refresh_profile_files()
+        self._load_cached_runtime()
 
         self._status_timer = QTimer(self)
         self._status_timer.setInterval(5000)
@@ -317,6 +371,8 @@ class WayTouchBackend(QObject):
         if auto_probe:
             self._status_timer.start()
             QTimer.singleShot(0, self.refreshServerStatus)
+            if self._auto_update_enabled() and os.environ.get("WAYTOUCH_SMOKE_TEST") != "1" and os.environ.get("WAYTOUCH_NO_UPDATE") != "1":
+                QTimer.singleShot(0, self._start_startup_update_check)
 
     @Property("QVariantMap", notify=profileChanged)
     def profile(self) -> dict[str, Any]:
@@ -458,10 +514,185 @@ class WayTouchBackend(QObject):
     def screenPreviewEnabled(self) -> bool:
         return self._screen_preview_enabled
 
+    @Property(str, notify=releaseChanged)
+    def runtimeVersion(self) -> str:
+        return self._runtime_version
+
+    @Property(str, notify=releaseChanged)
+    def runtimeSource(self) -> str:
+        return self._runtime_source
+
+    @Property(str, notify=releaseChanged)
+    def runtimeStatus(self) -> str:
+        return self._runtime_status
+
+    @Property(str, notify=releaseChanged)
+    def runtimeMessage(self) -> str:
+        return self._runtime_message
+
+    @Property(str, notify=releaseChanged)
+    def runtimeHostPath(self) -> str:
+        return str(self._runtime_host)
+
+    @Property(str, notify=releaseChanged)
+    def runtimeDirectory(self) -> str:
+        return self._runtime_directory
+
+    @Property(str, notify=releaseChanged)
+    def runtimeApkSigningMode(self) -> str:
+        return self._runtime_apk_mode
+
+    @Property(bool, notify=uiSettingsChanged)
+    def autoUpdateCheck(self) -> bool:
+        return bool(self._ui_settings.get("auto_update_check", True))
+
+    @Property(bool, notify=releaseChanged)
+    def updateInProgress(self) -> bool:
+        return self._release_thread is not None and self._release_thread.isRunning()
+
+    def _auto_update_enabled(self) -> bool:
+        return bool(self._ui_settings.get("auto_update_check", True))
+
+    @Slot(bool, result=bool)
+    def setAutoUpdateCheck(self, value: bool) -> bool:
+        value = bool(value)
+        if not self.setUiSetting("auto_update_check", value):
+            return False
+        try:
+            RELEASE_MANAGER.set_auto_check(value)
+        except OSError as exc:
+            self._append_log(f"UPDATE SETTINGS SAVE ERROR: {exc}")
+        self._set_status(
+            self.tr("Automatic update checks enabled.") if value
+            else self.tr("Automatic update checks disabled; use Check for updates to check manually.")
+        )
+        self.releaseChanged.emit()
+        return True
+
+    @Slot()
+    def checkForUpdates(self) -> None:
+        """Manual retry: check GitHub and activate a verified release off the GUI thread."""
+        self._start_release_check(force=True)
+
+    def _start_startup_update_check(self) -> None:
+        self._start_release_check(force=False)
+
+    def _start_release_check(self, *, force: bool) -> None:
+        if self._release_thread is not None and self._release_thread.isRunning():
+            self._set_status(self.tr("An update check is already running."))
+            return
+        if not self._auto_update_enabled() and not force:
+            self._set_status(self.tr("Automatic update checks are disabled."))
+            return
+        self._runtime_status = "checking"
+        self._runtime_message = self.tr("Checking GitHub Releases for the latest stable WayTouch release…")
+        self._runtime_download = {}
+        self.releaseChanged.emit()
+        worker = _ReleaseUpdateWorker(
+            RELEASE_MANAGER,
+            install_android=True,
+            launch_android=False,
+            force=force,
+        )
+        worker.progressChanged.connect(self._release_progress)
+        worker.resultReady.connect(self._release_finished)
+        worker.finished.connect(self._release_worker_finished)
+        self._release_thread = worker
+        worker.start()
+
+    @Slot(str, int, int)
+    def _release_progress(self, asset: str, done: int, total: int) -> None:
+        self._runtime_download[asset] = (done, total)
+        if total > 0:
+            percent = min(100, int(done * 100 / total))
+            self._runtime_message = self.tr("Downloading {}: {}%").format(asset, percent)
+        else:
+            self._runtime_message = self.tr("Downloading {}…").format(asset)
+        self.releaseChanged.emit()
+
+    @Slot(object)
+    def _release_finished(self, state: object) -> None:
+        if isinstance(state, rm.RuntimeState):
+            self._apply_release_state(state, announce=True)
+
+    @Slot()
+    def _release_worker_finished(self) -> None:
+        worker = self.sender()
+        if self._release_thread is worker:
+            self._release_thread = None
+        if worker is not None:
+            worker.deleteLater()
+        self.releaseChanged.emit()
+
+    def _load_cached_runtime(self) -> None:
+        state = RELEASE_MANAGER.load_cached_state()
+        if state.ok:
+            self._apply_release_state(state, announce=False)
+            return
+        resolved = RELEASE_MANAGER.resolve_host_path(ROOT, allow_dev=True)
+        if resolved is not None:
+            self._runtime_host = resolved
+            self._runtime_version = RELEASE_MANAGER.dev_project_version() or "development"
+            self._runtime_source = "development"
+            self._runtime_status = "development"
+            self._runtime_message = self.tr("Using the local development build.")
+        else:
+            self._runtime_status = "missing"
+            self._runtime_message = (
+                "No verified WayTouch runtime is installed yet. Check for updates or run make build."
+            )
+        self.releaseChanged.emit()
+
+    def _apply_release_state(self, state: rm.RuntimeState, *, announce: bool) -> None:
+        global HOST
+        if state.ok:
+            if state.host is not None and state.host.is_file():
+                self._runtime_host = state.host
+                HOST = state.host
+            self._runtime_version = state.version
+            self._runtime_source = state.source
+            self._runtime_status = "offline" if state.offline else "ready"
+            self._runtime_directory = str(state.directory or "")
+            self._runtime_apk_mode = state.signing_mode
+            self._runtime_message = state.message
+            if state.android:
+                android_status = state.android.get("status")
+                if android_status == "signature_conflict":
+                    self._append_log("ANDROID EDITOR: " + str(state.android.get("message", "")))
+                elif android_status in {"installed", "up-to-date", "deferred", "failed"}:
+                    self._append_log("ANDROID EDITOR: " + str(state.android.get("message", "")))
+        else:
+            resolved = RELEASE_MANAGER.resolve_host_path(ROOT, allow_dev=True)
+            if resolved is not None:
+                self._runtime_host = resolved
+                HOST = resolved
+                self._runtime_version = self._runtime_version or (RELEASE_MANAGER.dev_project_version() or "development")
+                self._runtime_source = self._runtime_source or "development"
+            self._runtime_status = "error"
+            self._runtime_message = state.message or "No usable WayTouch release is available."
+        if announce:
+            self._append_log("RELEASE: " + self._runtime_message)
+            self._set_status(self._runtime_message)
+        self.releaseChanged.emit()
+        self.serverStateChanged.emit()
+
+    def _host_path(self) -> Path:
+        if self._runtime_host.is_file():
+            return self._runtime_host
+        resolved = RELEASE_MANAGER.resolve_host_path(ROOT, allow_dev=True)
+        if resolved is not None:
+            self._runtime_host = resolved
+            return resolved
+        return self._runtime_host
+
     @Property(str, notify=serverStateChanged)
     def diagnosticsSummary(self) -> str:
         lines = [
             f"WayTouch desktop: controller={self._controller_state} server={self._server_state} ready={self._server_ready}",
+            f"Runtime: version={self._runtime_version or 'none'} source={self._runtime_source or 'none'} status={self._runtime_status}",
+            f"Runtime host: {self._runtime_host}",
+            f"Runtime directory: {self._runtime_directory or 'none'}",
+            f"Update: {self._runtime_message}",
             f"Profile: {self._profile_path.name} ({self._profile_path})",
             f"Profile revision: {self._profile.get('layout_revision', 0)} schema={self._profile.get('schema_version', '?')}",
             f"Controls: {len(self._profile.get('controls', []))} Schemes: {len(self._profile.get('schemes', []))}",
@@ -1016,8 +1247,9 @@ class WayTouchBackend(QObject):
         self.profileChanged.emit()
 
     def _validate_profile_data(self, data: dict[str, Any]) -> tuple[bool, str, Path | None]:
-        if not HOST.is_file():
-            return False, "Rust host binary is missing. Run Build / verify first.", None
+        host = self._host_path()
+        if not host.is_file():
+            return False, "Rust host binary is missing. Run Build / verify or Check for updates.", None
         temp_path: Path | None = None
         try:
             PROFILE_DIR.mkdir(parents=True, exist_ok=True)
@@ -1034,7 +1266,7 @@ class WayTouchBackend(QObject):
                 handle.write("\n")
                 handle.flush()
                 os.fsync(handle.fileno())
-            result = _run_capture([str(HOST), "profile-check", str(temp_path)], timeout=5.0)
+            result = _run_capture([str(host), "profile-check", str(temp_path)], timeout=5.0)
             return result.returncode == 0, result.stdout.strip(), temp_path
         except (OSError, TypeError, ValueError, subprocess.TimeoutExpired) as exc:
             if temp_path is not None:
@@ -1180,7 +1412,7 @@ class WayTouchBackend(QObject):
                 handle.flush()
                 os.fsync(handle.fileno())
 
-            check = _run_capture([str(HOST), "profile-check", str(temp_path)], timeout=5.0)
+            check = _run_capture([str(self._host_path()), "profile-check", str(temp_path)], timeout=5.0)
             if check.returncode != 0:
                 self._append_log("PROFILE SAVE REJECTED:\n" + check.stdout)
                 self._set_status(self.tr("Save blocked: Rust validation rejected this profile."))
@@ -1282,7 +1514,7 @@ class WayTouchBackend(QObject):
 
     def _preflight(self, profile: dict[str, Any] | None = None) -> tuple[bool, str]:
         candidate = profile if profile is not None else self._profile
-        if not HOST.is_file():
+        if not self._host_path().is_file():
             return False, self.tr("Host binary is missing. Run Build / verify.")
         okay, details, temp_path = self._validate_profile_data(candidate)
         if temp_path is not None:
@@ -1475,9 +1707,10 @@ class WayTouchBackend(QObject):
             worker.deleteLater()
 
     def _launch_control_process(self, details: str) -> None:
+        host = self._host_path()
         process = QProcess(self)
         self._configure_process(process, "controller")
-        process.setProgram(str(HOST))
+        process.setProgram(str(host))
         process.setArguments(["control", str(self._profile_path)])
         self._append_log("PREFLIGHT: " + details)
         self._controller_line_buffer = ""
@@ -1486,7 +1719,7 @@ class WayTouchBackend(QObject):
         process.finished.connect(self._controller_finished)
         self._controller = process
         self._set_controller_state("Starting")
-        self._append_log(f"$ {HOST} control {self._profile_path}")
+        self._append_log(f"$ {host} control {self._profile_path}")
         process.start()
         self._queue_overlay_publish()
         if not process.waitForStarted(1500):
@@ -1770,14 +2003,15 @@ class WayTouchBackend(QObject):
 
     @Slot()
     def scanInputDevices(self) -> None:
-        if not HOST.is_file():
+        host = self._host_path()
+        if not host.is_file():
             self._set_status(self.tr("Build the Rust host before scanning input devices."))
             return
         if self._scan_process is not None and self._scan_process.state() != QProcess.NotRunning:
             return
         process = QProcess(self)
         self._configure_process(process, "device scan")
-        process.setProgram(str(HOST))
+        process.setProgram(str(host))
         process.setArguments(["devices"])
         process.finished.connect(self._scan_finished)
         self._scan_process = process
@@ -1802,7 +2036,8 @@ class WayTouchBackend(QObject):
         if self._dirty:
             self._set_status(self.tr("Save or discard profile edits before applying device discovery."))
             return
-        if not HOST.is_file():
+        host = self._host_path()
+        if not host.is_file():
             self._set_status(self.tr("Build the Rust host before discovering input devices."))
             return
         if self._discovery_process is not None and self._discovery_process.state() != QProcess.NotRunning:
@@ -1810,7 +2045,7 @@ class WayTouchBackend(QObject):
 
         process = QProcess(self)
         self._configure_process(process, "device discovery", stream_output=False)
-        process.setProgram(str(HOST))
+        process.setProgram(str(host))
         process.setArguments(["discover", "--apply", str(self._profile_path)])
         process.finished.connect(self._discovery_finished)
         self._discovery_process = process
@@ -1860,12 +2095,13 @@ class WayTouchBackend(QObject):
             return
         if self._test_process is not None and self._test_process.state() != QProcess.NotRunning:
             return
-        if not HOST.is_file():
+        host = self._host_path()
+        if not host.is_file():
             self._set_status(self.tr("Build the Rust host first."))
             return
         process = QProcess(self)
         self._configure_process(process, "uinput test")
-        process.setProgram(str(HOST))
+        process.setProgram(str(host))
         process.setArguments(["uinput-test"])
         process.finished.connect(self._test_finished)
         self._test_process = process
@@ -3250,6 +3486,13 @@ class WayTouchBackend(QObject):
         return -1
 
 def main() -> int:
+    # The Nuitka-bundled AppImage binary doubles as the runtime CLI so scripts
+    # can use the bundled release manager without a system Python installation.
+    if len(sys.argv) >= 2 and sys.argv[1] == "--release-manager":
+        return rm.main(sys.argv[2:])
+    if len(sys.argv) >= 2 and sys.argv[1] == "--version":
+        print(f"WayTouch {rm.__version__}")
+        return 0
     from PySide6.QtGui import QGuiApplication
     from PySide6.QtQml import QQmlApplicationEngine
     from PySide6.QtQuickControls2 import QQuickStyle

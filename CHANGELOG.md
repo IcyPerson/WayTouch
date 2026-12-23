@@ -2,6 +2,25 @@
 
 All notable user-facing and reliability changes will be recorded here.
 
+## Unreleased — Unified release manager, AppImage bootstrapper & automatic GitHub releases
+
+### AppImage as a smart bootstrapper
+- `WayTouch-x86_64.AppImage` is now a lightweight GUI/bootstrapper. The Rust Host, Android Server DEX and Android Editor APK are no longer embedded; the Qt runtime and Python runtime remain packaged inside the AppImage. `scripts/build-appimage.sh` no longer copies runtime payloads into `AppDir`.
+- New stdlib-only `gui/release_manager.py` (used by the GUI off-thread, and exposed as `waytouch.bin --release-manager …` for bundled scripts): queries the official `IcyPerson/WayTouch` GitHub Releases API, accepts only published stable `vX.Y.Z` releases (rejects drafts/prereleases), validates repository/tag/asset URLs and sizes, downloads `release-manifest.json` + `SHA256SUMS`, verifies every component against the manifest and checksum file, resumes `.part` downloads, and verifies size, SHA-256, DEX magic, APK ZIP/DEX structure, ELF `x86_64` and `waytouch-host --version` before anything is executed.
+- Runtime layout is `$XDG_DATA_HOME/waytouch/releases/<version>/` with atomic `current` and `previous` symlinks. Staging is private; a failed/checksum-mismatched/version-mismatched update never touches the active release. Offline startup uses the last verified cache; manual `Check for updates now`, automatic-check toggle (`ui.json`/`update.json`), `WAYTOUCH_NO_UPDATE=1`, `update --offline`, `rollback`, `status` and `verify-runtime` CLI commands are available. Profiles, UI settings and IPC state are preserved across upgrades.
+- `gui/waytouch.py` no longer hardcodes `rust-host/target/release/waytouch-host`: a centralized runtime resolver prefers the active release Host, falls back to the local development build for source checkouts, validates host version/architecture, and updates the executed Host after activation. General Settings gained an **Application updates** card with runtime version, active host, status, automatic-check toggle and manual retry.
+
+### Android synchronization and editor installation
+- `scripts/start-server.sh` resolves the DEX through `scripts/waytouch-python resolve-dex --ensure`; it keeps per-session 256-bit IPC tokens (`0600`), ADB forwarding 27183–27186, WTCH v2 authentication and readiness checks, and reports `WTCH_RUNTIME version=…`. Layout envelope/probes/migration moved into the bundled release-manager CLI so no system Python is needed.
+- `scripts/install-android-editor.sh` delegates to the release manager: checks `com.waytouch.editor` version via `dumpsys package`, runs `adb install -r` only when needed, verifies the installed version, preserves post-install permissions/launch actions, defers safely when ADB is unavailable, and treats `INSTALL_FAILED_UPDATE_INCOMPATIBLE` as a signature conflict without ever uninstalling user data. Debug-signed APKs are explicitly labelled testing builds (`testing_build: true`), never production.
+
+### Version synchronization, locked Cargo.lock and release workflow
+- New `scripts/version_sync.py` / `scripts/check-version-sync.py` (also in `make build`) enforce one product version across `Cargo.toml`, the tracked `Cargo.lock` `waytouch-host` entry, `AndroidManifest.xml`, `gui/release_manager.py`, release tags, manifest, `waytouch-host --version` and APK `versionName`/`versionCode`. The previous `Cargo.lock` 2.1.1 vs `Cargo.toml` 2.4.0 drift is fixed; `cargo test --locked`, `cargo clippy --locked` and `cargo build --locked --release` pass.
+- `rust-host` now implements `--version` (`waytouch-host X.Y.Z`).
+- New `scripts/generate-release-manifest.py` computes real hashes and writes `release-manifest.json` + `SHA256SUMS` (manifest, AppImage, Host, DEX, APK) with schema/repository/asset/version validation; supports release and debug signing modes.
+- `.github/workflows/release.yml` (single workflow) runs on stable `v*` tags and `workflow_dispatch` with an explicit existing stable `tag` input; uses `contents: write`, concurrency without cancellation, pinned Rust/JDK 21/Kotlin/R8/Android SDK, `make setup`, `make doctor`, `make build`, signing, `make appimage`, manifest/checksum generation and publishes all seven assets only after every check passes; `gh release upload --clobber` only on an existing validated tag. CI keeps signing secrets out of PR workflows and uses the same locked checks.
+- New tests: `gui/test_release_manager.py` (40 offline tests covering API parsing, stable selection, prerelease rejection, manifest/checksum failures, incomplete/interrupted downloads, atomic activation, rollback, cache, offline, missing assets, unsupported architecture, host version, ADB state/defer/signature conflict, profile preservation, dev mode) and `scripts/test-release-workflow.py` (workflow consistency and end-to-end manifest generation). Docs updated in English and Persian.
+
 ## 2.4.0 — Overlay reliability, latency instrumentation & calibration
 
 ### Overlay correctness (P0)

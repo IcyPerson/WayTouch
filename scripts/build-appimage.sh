@@ -18,9 +18,6 @@ RUNTIME_SHA256="2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
 APPIMAGETOOL_URL="https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage"
 RUNTIME_URL="https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64"
 
-HOST="$ROOT/rust-host/target/release/waytouch-host"
-DEX="$ROOT/android-server/build/dex/classes.dex"
-APK="$ROOT/android-editor/build/waytouch-editor.apk"
 MANIFEST="$ROOT/android-editor/src/main/AndroidManifest.xml"
 
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
@@ -35,14 +32,19 @@ export PATH
 for tool in curl sha256sum file patchelf; do
   command -v "$tool" >/dev/null 2>&1 || fail "Required AppImage build tool is missing: $tool"
 done
-for path in "$HOST" "$DEX" "$APK" "$MANIFEST" "$ROOT/assets/waytouch.svg" "$ROOT/gui/main.qml" "$ROOT/gui/i18n/waytouch_fa.qm"; do
-  [[ -f "$path" ]] || fail "Required release input is missing: $path (run make build first)."
+# The AppImage is a lightweight GUI/bootstrapper. Rust Host, Android Server DEX
+# and Android Editor APK are downloaded and verified at runtime by
+# gui/release_manager.py from the official GitHub Release; they are not embedded.
+for path in "$MANIFEST" "$ROOT/assets/waytouch.svg" "$ROOT/gui/main.qml" "$ROOT/gui/i18n/waytouch_fa.qm" "$ROOT/gui/release_manager.py" "$ROOT/scripts/waytouch-python"; do
+  [[ -f "$path" ]] || fail "Required AppImage input is missing: $path (run make build first)."
 done
-[[ -x "$HOST" ]] || fail "Rust host is not executable: $HOST"
 
 "$PYTHON" -c 'import PySide6; print("PySide6", PySide6.__version__)' >/dev/null
 DEPLOY="$("$PYTHON" -c 'import sysconfig, pathlib; print(pathlib.Path(sysconfig.get_path("scripts")) / "pyside6-deploy")')"
 [[ -x "$DEPLOY" ]] || fail "pyside6-deploy is not installed in $PYTHON."
+
+log "Validating synchronized product version and release metadata"
+"$PYTHON" "$ROOT/scripts/check-version-sync.py" --host "$ROOT/rust-host/target/release/waytouch-host" --apk "$ROOT/android-editor/build/waytouch-editor.apk"
 
 log "Installing pinned Qt for Python deployment tools"
 "$PYTHON" -m pip install --disable-pip-version-check --no-cache-dir \
@@ -136,13 +138,7 @@ cp -a "$ROOT/gui" "$PROJECT/gui"
 cp -a "$ROOT/profiles" "$PROJECT/profiles"
 cp -a "$ROOT/scripts" "$PROJECT/scripts"
 cp -a "$ROOT/assets" "$PROJECT/assets"
-mkdir -p "$PROJECT/rust-host/target/release" \
-  "$PROJECT/android-server/build/dex" \
-  "$PROJECT/android-editor/build"
-install -m 0755 "$HOST" "$PROJECT/rust-host/target/release/waytouch-host"
-install -m 0644 "$DEX" "$PROJECT/android-server/build/dex/classes.dex"
-install -m 0644 "$APK" "$PROJECT/android-editor/build/waytouch-editor.apk"
-
+chmod 0755 "$PROJECT/scripts/waytouch-python"
 install -m 0644 "$ROOT/assets/waytouch.svg" "$APPDIR/waytouch.svg"
 install -m 0644 "$ROOT/assets/waytouch.svg" "$APPDIR/usr/share/icons/hicolor/scalable/apps/waytouch.svg"
 
@@ -158,6 +154,7 @@ XDG_CONFIG_HOME="$SMOKE_HOME/config" \
 XDG_STATE_HOME="$SMOKE_HOME/state" \
 WAYTOUCH_ROOT="$PROJECT" \
 WAYTOUCH_SMOKE_TEST=1 \
+WAYTOUCH_NO_UPDATE=1 \
 QT_QPA_PLATFORM=offscreen \
   "$APPDIR/AppRun" > "$BUILD_DIR/appimage-smoke.log" 2>&1 || {
     cat "$BUILD_DIR/appimage-smoke.log" >&2
@@ -171,9 +168,16 @@ ARCH=x86_64 VERSION="$VERSION" APPIMAGETOOL_RUNTIME_FILE="$RUNTIME" \
 chmod 0755 "$OUTPUT"
 file "$OUTPUT" | grep -q 'ELF 64-bit' || fail "Generated file is not an x86_64 AppImage."
 
-log "Testing the packed AppImage in extract-and-run mode"
+log "Testing the packed AppImage in extract-and-run mode (offline, without Waydroid)"
+SMOKE_HOME="$BUILD_DIR/smoke-runtime-home"
+rm -rf "$SMOKE_HOME"
+mkdir -p "$SMOKE_HOME/config" "$SMOKE_HOME/state" "$SMOKE_HOME/data"
 APPIMAGE_EXTRACT_AND_RUN=1 \
+XDG_CONFIG_HOME="$SMOKE_HOME/config" \
+XDG_STATE_HOME="$SMOKE_HOME/state" \
+XDG_DATA_HOME="$SMOKE_HOME/data" \
 WAYTOUCH_SMOKE_TEST=1 \
+WAYTOUCH_NO_UPDATE=1 \
 QT_QPA_PLATFORM=offscreen \
   "$OUTPUT" > "$BUILD_DIR/appimage-runtime-smoke.log" 2>&1 || {
     cat "$BUILD_DIR/appimage-runtime-smoke.log" >&2

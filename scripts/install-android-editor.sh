@@ -1,16 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Install or upgrade the Android Editor APK belonging to the active release
+# (or the local development build). The release manager compares versions,
+# verifies the package after deployment and refuses to uninstall user data on
+# signing-key conflicts. Use --defer to succeed with status=deferred when no
+# ADB device is connected.
 ROOT="$(cd -- "$(dirname -- "$0")/.." && pwd)"
-APK="$ROOT/android-editor/build/waytouch-editor.apk"
-command -v adb >/dev/null || { echo "adb is not installed" >&2; exit 1; }
-[[ -f "$APK" ]] || { echo "Build first: ./scripts/build-android-editor.sh" >&2; exit 1; }
-adb get-state >/dev/null 2>&1 || {
-  echo "No connected Waydroid device. Run: waydroid adb connect" >&2
-  exit 1
-}
-adb install -r "$APK"
-adb shell appops set com.waytouch.editor SYSTEM_ALERT_WINDOW allow
-adb shell pm grant com.waytouch.editor android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
-adb shell am force-stop com.waytouch.editor
-adb shell am start -n com.waytouch.editor/.MainActivity
-echo "The app will enable its notification service on launch. Open/close the editor from the persistent WayTouch notification."
+HELPER="$ROOT/scripts/waytouch-python"
+[[ -x "$HELPER" ]] || { echo "WayTouch runtime helper is missing: $HELPER" >&2; exit 1; }
+exec "$HELPER" install-apk "$@"

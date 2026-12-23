@@ -5,27 +5,55 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing stable release tag to (re)publish (vMAJOR.MINOR.PATCH)'
+        required: true
+        type: string
 
 permissions:
   contents: write
 
 concurrency:
-  group: waytouch-release-${{ github.ref }}
+  group: waytouch-release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
   build:
-    name: Build Linux and Android release assets
+    name: Build, verify and publish Linux + Android release assets
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
       QT_QPA_PLATFORM: offscreen
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
     steps:
       - name: Check out source
         uses: actions/checkout@v7
         with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
           fetch-depth: 0
+
+      - name: Validate stable release tag
+        run: |
+          set -euo pipefail
+          tag="$RELEASE_TAG"
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Release requires a stable vMAJOR.MINOR.PATCH tag, got: $tag"
+            exit 1
+          fi
+          git fetch --tags --force origin
+          git show-ref --verify --quiet "refs/tags/$tag" || {
+            echo "::error::Tag $tag does not exist; workflow_dispatch requires an existing stable version tag."
+            exit 1
+          }
+          tag_commit="$(git rev-parse "$tag^{commit}")"
+          head_commit="$(git rev-parse HEAD)"
+          if [[ "$tag_commit" != "$head_commit" ]]; then
+            echo "::error::Checked out commit $head_commit does not match tag $tag ($tag_commit)."
+            exit 1
+          fi
+          echo "Validated stable tag $tag at $head_commit"
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -65,21 +93,26 @@ jobs:
 
       - name: Install pinned Rust toolchain
         run: |
-          rustup toolchain install 1.99.1 --profile minimal \
+          # shellcheck source=scripts/build-versions.sh
+          source scripts/build-versions.sh
+          rustup toolchain install "$WAYTOUCH_RUST_VERSION" --profile minimal \
             --component rustfmt \
             --component clippy
+          rustup override set "$WAYTOUCH_RUST_VERSION"
 
       - name: Set up Android SDK command-line tools
         uses: android-actions/setup-android@v4
 
       - name: Install pinned Android SDK packages
         run: |
+          # shellcheck source=scripts/build-versions.sh
+          source scripts/build-versions.sh
           sdkmanager --install \
-            'platforms;android-37.0' \
-            'build-tools;36.0.0'
-          test -f "$ANDROID_HOME/platforms/android-37.0/android.jar"
-          test -x "$ANDROID_HOME/build-tools/36.0.0/aapt"
-          test -x "$ANDROID_HOME/build-tools/36.0.0/apksigner"
+            "platforms;android-$WAYTOUCH_ANDROID_PLATFORM" \
+            "build-tools;$WAYTOUCH_BUILD_TOOLS"
+          test -f "$ANDROID_HOME/platforms/android-$WAYTOUCH_ANDROID_PLATFORM/android.jar"
+          test -x "$ANDROID_HOME/build-tools/$WAYTOUCH_BUILD_TOOLS/aapt"
+          test -x "$ANDROID_HOME/build-tools/$WAYTOUCH_BUILD_TOOLS/apksigner"
 
       - name: Prepare project tools
         run: make setup
@@ -87,7 +120,7 @@ jobs:
       - name: Verify build environment
         run: make doctor
 
-      - name: Build and run all regression checks
+      - name: Build and run all regression checks (locked Cargo checks included)
         run: make build
 
       - name: Sign Android editor with the configured release key
@@ -140,10 +173,10 @@ jobs:
           echo "asset_name=waytouch-editor.apk" >> "$GITHUB_OUTPUT"
           echo "signing_mode=release" >> "$GITHUB_OUTPUT"
 
-      - name: Build self-contained Linux AppImage
+      - name: Build lightweight Linux AppImage bootstrapper
         run: make appimage
 
-      - name: Assemble AppImage release assets
+      - name: Assemble release assets, manifest and checksums
         env:
           ANDROID_ASSET_NAME: ${{ steps.android-signing.outputs.asset_name }}
           ANDROID_SIGNING_MODE: ${{ steps.android-signing.outputs.signing_mode }}
@@ -155,59 +188,89 @@ jobs:
           install -m 0644 android-server/build/dex/classes.dex dist/waytouch-server.dex
           install -m 0644 android-editor/build/waytouch-editor.apk "dist/$ANDROID_ASSET_NAME"
 
-          (
-            cd dist
-            sha256sum \
-              WayTouch-x86_64.AppImage \
-              waytouch-host-linux-x86_64 \
-              waytouch-server.dex \
-              "$ANDROID_ASSET_NAME" > SHA256SUMS
-          )
+          # All checks below run before anything is published. A failed build,
+          # version mismatch, checksum failure or manifest validation error
+          # stops the workflow with no GitHub Release created or updated.
+          python3 scripts/check-version-sync.py \
+            --tag "$RELEASE_TAG" \
+            --host dist/waytouch-host-linux-x86_64 \
+            --apk "dist/$ANDROID_ASSET_NAME"
+
+          python3 scripts/generate-release-manifest.py \
+            --assets-dir dist \
+            --tag "$RELEASE_TAG" \
+            --commit "$(git rev-parse HEAD)" \
+            --android-asset "$ANDROID_ASSET_NAME" \
+            --signing-mode "$ANDROID_SIGNING_MODE"
+
+          for asset in \
+            WayTouch-x86_64.AppImage \
+            waytouch-host-linux-x86_64 \
+            waytouch-server.dex \
+            "$ANDROID_ASSET_NAME" \
+            release-manifest.json \
+            SHA256SUMS; do
+            test -s "dist/$asset" || { echo "::error::Missing release asset: $asset"; exit 1; }
+          done
+          (cd dist && sha256sum --check SHA256SUMS)
 
           {
-            printf '## WayTouch %s\n\n' "$GITHUB_REF_NAME"
+            printf '## WayTouch %s\n\n' "$RELEASE_TAG"
             printf '%s\n' \
-              '- **Linux x86_64 AppImage:** `WayTouch-x86_64.AppImage` (self-contained desktop application)' \
-              '- Native host: `waytouch-host-linux-x86_64`' \
-              '- Android service DEX: `waytouch-server.dex`' \
-              "- Android editor: \`$ANDROID_ASSET_NAME\`" \
-              '- SHA-256 checksums: `SHA256SUMS`'
+              '- **Linux x86_64 AppImage (bootstrapper):** `WayTouch-x86_64.AppImage`' \
+              '- **Native Rust host:** `waytouch-host-linux-x86_64`' \
+              '- **Android service DEX:** `waytouch-server.dex`' \
+              "- **Android editor APK:** \`$ANDROID_ASSET_NAME\`" \
+              '- **Machine-readable manifest:** `release-manifest.json`' \
+              '- **SHA-256 checksums:** `SHA256SUMS`'
+            printf '\n'
+            printf '%s\n' \
+              'The AppImage contains the Qt desktop UI and release bootstrapper. At startup it contacts the official GitHub Releases API, downloads the Rust Host, Android Server DEX and Android Editor APK belonging to the latest stable release, verifies their SHA-256 hashes and installs them under `$XDG_DATA_HOME/waytouch/releases/<version>/` (default `~/.local/share/waytouch/releases/<version>/`). The read-only AppImage mount is never modified. The previously verified release remains available for offline startup and rollback.'
             printf '\n'
             if [[ "$ANDROID_SIGNING_MODE" == "release" ]]; then
-              printf '%s\n' 'The Android editor APK is signed with the configured release keystore.'
+              printf '%s\n' '**Android editor signing:** release keystore. In-place upgrades keep working while the same release key is used.'
             else
-              printf '%s\n' '**Android APK signing:** debug key (testing / fresh installs). Configure the four `WAYTOUCH_RELEASE_*` repository secrets for stable, upgrade-safe release signing.'
+              printf '%s\n' '**Android editor signing:** DEBUG key (testing / fresh installs only). This is not a production-signed APK. Configure the four `WAYTOUCH_RELEASE_*` repository secrets for stable, upgrade-safe release signing.'
             fi
             printf '\n'
-            printf '%s\n' 'The AppImage bundles the Qt desktop UI, Rust input host, Android service DEX and editor APK. It keeps editable profiles in `~/.config/waytouch/profiles` and state/token files in `~/.local/state/waytouch`. Waydroid and ADB remain system dependencies.'
+            printf '%s\n' 'Profiles remain in `~/.config/waytouch/profiles`; IPC state remains in `~/.local/state/waytouch`. Waydroid and ADB remain system dependencies; the Android Editor is installed or upgraded automatically when a device is connected and deferred otherwise.'
+            printf '\n'
+            printf '%s\n' 'Verify the download:'
+            printf '\n```bash\nsha256sum --ignore-missing -c SHA256SUMS\n```\n'
           } > dist/RELEASE-NOTES.md
 
       - name: Upload release bundle as a workflow artifact
         uses: actions/upload-artifact@v7
         with:
-          name: waytouch-release-${{ github.ref_name }}
+          name: waytouch-release-${{ env.RELEASE_TAG }}
           if-no-files-found: error
           retention-days: 30
           path: dist/*
 
-      - name: Publish GitHub Release for version tags
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish GitHub Release for the validated stable tag
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
           ANDROID_ASSET_NAME: ${{ steps.android-signing.outputs.asset_name }}
         run: |
           set -euo pipefail
-          tag="$GITHUB_REF_NAME"
+          tag="$RELEASE_TAG"
           assets=(
             dist/WayTouch-x86_64.AppImage
             dist/waytouch-host-linux-x86_64
             dist/waytouch-server.dex
             "dist/$ANDROID_ASSET_NAME"
+            dist/release-manifest.json
             dist/SHA256SUMS
             dist/RELEASE-NOTES.md
           )
+          for asset in "${assets[@]}"; do
+            test -s "$asset" || { echo "::error::Refusing to publish missing/empty asset: $asset"; exit 1; }
+          done
 
           if gh release view "$tag" >/dev/null 2>&1; then
+            # Only an intentional re-run of the same validated tag reaches this
+            # path; a new release is always created with --verify-tag.
             gh release upload "$tag" "${assets[@]}" --clobber
           else
             gh release create "$tag" "${assets[@]}" \

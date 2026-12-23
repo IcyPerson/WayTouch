@@ -151,6 +151,11 @@ if [[ -n "$CARGO_VERSION" && -n "$MANIFEST_VERSION" ]]; then
 else
   fail "could not read the version from Cargo.toml and/or AndroidManifest.xml"
 fi
+if python3 "$ROOT/scripts/check-version-sync.py" >/dev/null 2>&1; then
+  ok "version synchronization: Cargo.toml == Cargo.lock (waytouch-host) == AndroidManifest.xml == gui/release_manager.py == release_manager.__version__"
+else
+  fail "version synchronization failed; run: python3 scripts/check-version-sync.py"
+fi
 echo
 
 for tool in git cargo rustc java javac curl unzip zip keytool; do
