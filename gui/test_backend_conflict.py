@@ -23,10 +23,13 @@ with tempfile.TemporaryDirectory(prefix="waytouch-conflict-test-") as temp:
     target = Path(temp) / "profile.json"
     backend._profile = copy.deepcopy(backend._profile)
     backend._profile_path = target
+    # Schema v2: controls are authoritative; buttons/movement are derived.
+    local_tap = next(c for c in backend._profile["controls"] if c.get("type") == "tap")
+    assert backend.updateControl(local_tap["id"], {"position": [0.23, 0.67]}), backend.statusMessage
     local_button = backend._profile["buttons"][0]
-    local_button["position"] = [0.23, 0.67]
-    backend._layout_dirty = True
-    backend._set_dirty(True)
+    assert local_button["name"] == local_tap["id"]
+    assert backend._layout_dirty is True
+    assert backend.dirty is True
 
     remote = {
         "revision": 999,

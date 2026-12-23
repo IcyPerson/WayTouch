@@ -1,0 +1,597 @@
+{
+  "schema_version": 2,
+  "profile_name": "Free Fire",
+  "game": "Free Fire",
+  "layout_revision": 1,
+  "display": {
+    "width": 1920,
+    "height": 1080,
+    "rotation": 0
+  },
+  "devices": {
+    "keyboard": [],
+    "mouse": [],
+    "suppress": []
+  },
+  "game_controls": {
+    "enabled": true,
+    "show_overlay": true,
+    "overlay_opacity": 0.6
+  },
+  "movement": {
+    "center": [
+      0.17,
+      0.72
+    ],
+    "radius": 0.115,
+    "keys": {
+      "up": 17,
+      "left": 30,
+      "down": 31,
+      "right": 32
+    }
+  },
+  "mouse": {
+    "enabled": true,
+    "cursor_speed": 2.74,
+    "native_buttons": true,
+    "cursor": {
+      "enabled": true,
+      "style": "pointer",
+      "size": 28.0,
+      "color": "#ff3158",
+      "hide_while_aiming": true
+    },
+    "look": {
+      "enabled": true,
+      "mode": "touch_drag",
+      "hold_button": 273,
+      "activation_mode": "toggle",
+      "hold_button_passthrough": true,
+      "sensitivity_x": 1.6,
+      "sensitivity_y": 1.6,
+      "invert_y": false,
+      "smoothing": 0.0,
+      "deadzone": 0.0,
+      "rate_cap_hz": 240,
+      "acceleration": {
+        "enabled": false,
+        "threshold": 1.2,
+        "max_gain": 2.5,
+        "exponent": 1.35
+      },
+      "touch_anchor": [
+        0.74,
+        0.5
+      ],
+      "touch_bounds": [
+        0.46,
+        0.05,
+        0.98,
+        0.95
+      ],
+      "touch_scale": 1.0,
+      "edge_recenter": true
+    }
+  },
+  "buttons": [
+    {
+      "name": "jump",
+      "source": "key",
+      "code": 57,
+      "position": [
+        0.93,
+        0.72
+      ]
+    },
+    {
+      "name": "reload",
+      "source": "key",
+      "code": 19,
+      "position": [
+        0.8,
+        0.86
+      ]
+    },
+    {
+      "name": "crouch",
+      "source": "key",
+      "code": 46,
+      "position": [
+        0.9,
+        0.88
+      ]
+    },
+    {
+      "name": "sprint",
+      "source": "key",
+      "code": 42,
+      "position": [
+        0.86,
+        0.12
+      ]
+    },
+    {
+      "name": "interact",
+      "source": "key",
+      "code": 33,
+      "position": [
+        0.62,
+        0.56
+      ]
+    },
+    {
+      "name": "weapon_1",
+      "source": "key",
+      "code": 2,
+      "position": [
+        0.45,
+        0.9
+      ]
+    },
+    {
+      "name": "weapon_2",
+      "source": "key",
+      "code": 3,
+      "position": [
+        0.56,
+        0.9
+      ]
+    },
+    {
+      "name": "fire",
+      "source": "mouse",
+      "code": 272,
+      "position": [
+        0.88,
+        0.68
+      ]
+    }
+  ],
+  "controls": [
+    {
+      "id": "movement",
+      "type": "dpad",
+      "label": "Move",
+      "position": [
+        0.17,
+        0.72
+      ],
+      "size": [
+        0.23,
+        0.23
+      ],
+      "binding": {},
+      "activation": "hold",
+      "visible": true,
+      "enabled": true,
+      "opacity": 0.55,
+      "config": {
+        "keys": {
+          "up": 17,
+          "left": 30,
+          "down": 31,
+          "right": 32
+        },
+        "radius": 0.115,
+        "diagonal_normalize": true
+      }
+    },
+    {
+      "id": "jump",
+      "type": "tap",
+      "label": "Jump",
+      "position": [
+        0.93,
+        0.72
+      ],
+      "size": [
+        0.07,
+        0.07
+      ],
+      "binding": {
+        "source": "key",
+        "code": 57
+      },
+      "activation": "hold",
+      "visible": true,
+      "enabled": true,
+      "opacity": 0.6
+    },
+    {
+      "id": "reload",
+      "type": "tap",
+      "label": "Reload",
+      "position": [
+        0.8,
+        0.86
+      ],
+      "size": [
+        0.07,
+        0.07
+      ],
+      "binding": {
+        "source": "key",
+        "code": 19
+      },
+      "activation": "hold",
+      "visible": true,
+      "enabled": true,
+      "opacity": 0.6
+    },
+    {
+      "id": "crouch",
+      "type": "tap",
+      "label": "Crouch",
+      "position": [
+        0.9,
+        0.88
+      ],
+      "size": [
+        0.07,
+        0.07
+      ],
+      "binding": {
+        "source": "key",
+        "code": 46
+      },
+      "activation": "hold",
+      "visible": true,
+      "enabled": true,
+      "opacity": 0.6
+    },
+    {
+      "id": "sprint",
+      "type": "tap",
+      "label": "Sprint",
+      "position": [
+        0.86,
+        0.12
+      ],
+      "size": [
+        0.07,
+        0.07
+      ],
+      "binding": {
+        "source": "key",
+        "code": 42
+      },
+      "activation": "hold",
+      "visible": true,
+      "enabled": true,
+      "opacity": 0.6
+    },
+    {
+      "id": "interact",
+      "type": "tap",
+      "label": "Interact",
+      "position": [
+        0.62,
+        0.56
+      ],
+      "size": [
+        0.07,
+        0.07
+      ],
+      "binding": {
+        "source": "key",
+        "code": 33
+      },
+      "activation": "hold",
+      "visible": true,
+      "enabled": true,
+      "opacity": 0.6
+    },
+    {
+      "id": "weapon_1",
+      "type": "tap",
+      "label": "Weapon 1",
+      "position": [
+        0.45,
+        0.9
+      ],
+      "size": [
+        0.07,
+        0.07
+      ],
+      "binding": {
+        "source": "key",
+        "code": 2
+      },
+      "activation": "hold",
+      "visible": true,
+      "enabled": true,
+      "opacity": 0.6
+    },
+    {
+      "id": "weapon_2",
+      "type": "tap",
+      "label": "Weapon 2",
+      "position": [
+        0.56,
+        0.9
+      ],
+      "size": [
+        0.07,
+        0.07
+      ],
+      "binding": {
+        "source": "key",
+        "code": 3
+      },
+      "activation": "hold",
+      "visible": true,
+      "enabled": true,
+      "opacity": 0.6
+    },
+    {
+      "id": "fire",
+      "type": "tap",
+      "label": "Fire",
+      "position": [
+        0.88,
+        0.68
+      ],
+      "size": [
+        0.07,
+        0.07
+      ],
+      "binding": {
+        "source": "mouse",
+        "code": 272
+      },
+      "activation": "hold",
+      "visible": true,
+      "enabled": true,
+      "opacity": 0.6
+    },
+    {
+      "id": "camera",
+      "type": "aim",
+      "label": "Aim / Camera",
+      "position": [
+        0.72,
+        0.5
+      ],
+      "size": [
+        0.52,
+        0.9
+      ],
+      "binding": {
+        "source": "mouse",
+        "code": 273
+      },
+      "activation": "toggle",
+      "visible": true,
+      "enabled": true,
+      "opacity": 0.5
+    }
+  ],
+  "active_scheme": "battle-royale",
+  "schemes": [
+    {
+      "id": "battle-royale",
+      "name": "Battle Royale (WASD + Mouse)",
+      "controls": [
+        {
+          "id": "movement",
+          "type": "dpad",
+          "label": "Move",
+          "position": [
+            0.17,
+            0.72
+          ],
+          "size": [
+            0.23,
+            0.23
+          ],
+          "binding": {},
+          "activation": "hold",
+          "visible": true,
+          "enabled": true,
+          "opacity": 0.55,
+          "config": {
+            "keys": {
+              "up": 17,
+              "left": 30,
+              "down": 31,
+              "right": 32
+            },
+            "radius": 0.115,
+            "diagonal_normalize": true
+          }
+        },
+        {
+          "id": "jump",
+          "type": "tap",
+          "label": "Jump",
+          "position": [
+            0.93,
+            0.72
+          ],
+          "size": [
+            0.07,
+            0.07
+          ],
+          "binding": {
+            "source": "key",
+            "code": 57
+          },
+          "activation": "hold",
+          "visible": true,
+          "enabled": true,
+          "opacity": 0.6
+        },
+        {
+          "id": "reload",
+          "type": "tap",
+          "label": "Reload",
+          "position": [
+            0.8,
+            0.86
+          ],
+          "size": [
+            0.07,
+            0.07
+          ],
+          "binding": {
+            "source": "key",
+            "code": 19
+          },
+          "activation": "hold",
+          "visible": true,
+          "enabled": true,
+          "opacity": 0.6
+        },
+        {
+          "id": "crouch",
+          "type": "tap",
+          "label": "Crouch",
+          "position": [
+            0.9,
+            0.88
+          ],
+          "size": [
+            0.07,
+            0.07
+          ],
+          "binding": {
+            "source": "key",
+            "code": 46
+          },
+          "activation": "hold",
+          "visible": true,
+          "enabled": true,
+          "opacity": 0.6
+        },
+        {
+          "id": "sprint",
+          "type": "tap",
+          "label": "Sprint",
+          "position": [
+            0.86,
+            0.12
+          ],
+          "size": [
+            0.07,
+            0.07
+          ],
+          "binding": {
+            "source": "key",
+            "code": 42
+          },
+          "activation": "hold",
+          "visible": true,
+          "enabled": true,
+          "opacity": 0.6
+        },
+        {
+          "id": "interact",
+          "type": "tap",
+          "label": "Interact",
+          "position": [
+            0.62,
+            0.56
+          ],
+          "size": [
+            0.07,
+            0.07
+          ],
+          "binding": {
+            "source": "key",
+            "code": 33
+          },
+          "activation": "hold",
+          "visible": true,
+          "enabled": true,
+          "opacity": 0.6
+        },
+        {
+          "id": "weapon_1",
+          "type": "tap",
+          "label": "Weapon 1",
+          "position": [
+            0.45,
+            0.9
+          ],
+          "size": [
+            0.07,
+            0.07
+          ],
+          "binding": {
+            "source": "key",
+            "code": 2
+          },
+          "activation": "hold",
+          "visible": true,
+          "enabled": true,
+          "opacity": 0.6
+        },
+        {
+          "id": "weapon_2",
+          "type": "tap",
+          "label": "Weapon 2",
+          "position": [
+            0.56,
+            0.9
+          ],
+          "size": [
+            0.07,
+            0.07
+          ],
+          "binding": {
+            "source": "key",
+            "code": 3
+          },
+          "activation": "hold",
+          "visible": true,
+          "enabled": true,
+          "opacity": 0.6
+        },
+        {
+          "id": "fire",
+          "type": "tap",
+          "label": "Fire",
+          "position": [
+            0.88,
+            0.68
+          ],
+          "size": [
+            0.07,
+            0.07
+          ],
+          "binding": {
+            "source": "mouse",
+            "code": 272
+          },
+          "activation": "hold",
+          "visible": true,
+          "enabled": true,
+          "opacity": 0.6
+        },
+        {
+          "id": "camera",
+          "type": "aim",
+          "label": "Aim / Camera",
+          "position": [
+            0.72,
+            0.5
+          ],
+          "size": [
+            0.52,
+            0.9
+          ],
+          "binding": {
+            "source": "mouse",
+            "code": 273
+          },
+          "activation": "toggle",
+          "visible": true,
+          "enabled": true,
+          "opacity": 0.5
+        }
+      ]
+    }
+  ],
+  "game_package": "com.dts.freefireth"
+}

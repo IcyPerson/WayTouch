@@ -85,6 +85,9 @@ PY
 log "Building the PySide6/Qt Quick standalone application"
 rm -rf "$PYSIDE_DIR" "$APPDIR"
 mkdir -p "$PYSIDE_DIR"
+# Every QML file is scanned so page imports (Controls, Layouts, Dialogs) and
+# component singletons are all deployed, not only main.qml.
+QML_FILES="$(cd "$ROOT" && find gui -name '*.qml' -print | sort | paste -sd, -)"
 
 cat > "$SPEC" <<SPEC
 [app]
@@ -99,7 +102,7 @@ python_path = $PYTHON
 packages = Nuitka,ordered-set,zstandard,patchelf
 
 [qt]
-qml_files = $ROOT/gui/main.qml
+qml_files = $QML_FILES
 
 [nuitka]
 mode = standalone

@@ -1,6 +1,8 @@
 mod android_mouse;
 mod auth;
+mod bench;
 mod control_lock;
+mod controls;
 mod cursor;
 mod input;
 mod mapping;
@@ -27,6 +29,9 @@ use uinput::UinputMouse;
 
 const ADDRESS: &str = "127.0.0.1:27183";
 const LAYOUT_ADDRESS: &str = "127.0.0.1:27184";
+/// Idle wake-up cadence of the input loop. 16 ms keeps repeated-tap and
+/// swipe/zoom animations smooth at 60 Hz while costing almost no CPU when idle.
+const INPUT_TICK: Duration = Duration::from_millis(16);
 const EV_KEY: u16 = 1;
 const KEY_F1: u16 = 59;
 const KEY_F2: u16 = 60;
@@ -239,7 +244,12 @@ struct OutboundFrame {
     action: Action,
     action_index: u8,
     pointers: Vec<Pointer>,
+    /// Kernel evdev timestamp of the triggering input event (CLOCK_REALTIME µs).
     source_timestamp_micros: u128,
+    /// Host time when the input handler started processing the device message.
+    handler_entry_micros: u128,
+    /// Host time when the frame was handed to the outbound queue.
+    enqueued_micros: u128,
 }
 
 #[derive(Default)]
@@ -379,6 +389,92 @@ fn percentile(sorted: &[f64], percent: f64) -> f64 {
     sorted[index.min(sorted.len() - 1)]
 }
 
+fn push_stage_sample(buffer: &mut VecDeque<f64>, micros: u128) {
+    buffer.push_back(micros as f64 / 1000.0);
+    if buffer.len() > 2048 {
+        buffer.pop_front();
+    }
+}
+
+fn stage_percentiles(buffer: &VecDeque<f64>) -> (f64, f64, f64, f64) {
+    if buffer.is_empty() {
+        return (0.0, 0.0, 0.0, 0.0);
+    }
+    let mut sorted = buffer.iter().copied().collect::<Vec<_>>();
+    sorted.sort_by(f64::total_cmp);
+    (
+        percentile(&sorted, 0.50),
+        percentile(&sorted, 0.95),
+        percentile(&sorted, 0.99),
+        sorted.last().copied().unwrap_or(0.0),
+    )
+}
+
+/// Per-stage latencies for the host half of the pipeline. All host stages use
+/// CLOCK_REALTIME microseconds (`unix_time_micros`), the same clock libevdev
+/// attaches to events, so they can be subtracted directly. Android has its own
+/// clock domain; only the round trip up to the touch ACK is comparable across
+/// the two devices, and that is split out as `transport` (write → ACK).
+#[derive(Default)]
+struct StageSamples {
+    capture_to_handler: VecDeque<f64>,
+    mapping: VecDeque<f64>,
+    queue: VecDeque<f64>,
+    transport: VecDeque<f64>,
+    total: VecDeque<f64>,
+}
+
+impl StageSamples {
+    fn record(
+        &mut self,
+        source_timestamp_micros: u128,
+        handler_entry_micros: u128,
+        enqueued_micros: u128,
+        write_started_micros: u128,
+        acked_micros: u128,
+    ) {
+        push_stage_sample(
+            &mut self.capture_to_handler,
+            handler_entry_micros.saturating_sub(source_timestamp_micros),
+        );
+        push_stage_sample(
+            &mut self.mapping,
+            enqueued_micros.saturating_sub(handler_entry_micros),
+        );
+        push_stage_sample(
+            &mut self.queue,
+            write_started_micros.saturating_sub(enqueued_micros),
+        );
+        push_stage_sample(
+            &mut self.transport,
+            acked_micros.saturating_sub(write_started_micros),
+        );
+        push_stage_sample(
+            &mut self.total,
+            acked_micros.saturating_sub(source_timestamp_micros),
+        );
+    }
+
+    fn report(&mut self) -> String {
+        let stages = [
+            ("capture", &mut self.capture_to_handler),
+            ("mapping", &mut self.mapping),
+            ("queue", &mut self.queue),
+            ("transport", &mut self.transport),
+            ("total", &mut self.total),
+        ];
+        let mut out = String::new();
+        for (name, buffer) in stages {
+            let (p50, p95, p99, max) = stage_percentiles(buffer);
+            out.push_str(&format!(
+                " stage_{name}_p50_ms={p50:.2} stage_{name}_p95_ms={p95:.2} stage_{name}_p99_ms={p99:.2} stage_{name}_max_ms={max:.2}"
+            ));
+            buffer.clear();
+        }
+        out
+    }
+}
+
 fn write_frame_and_ack(
     stream: &mut TcpStream,
     sequence: u32,
@@ -430,13 +526,25 @@ fn outbound_worker(
 ) {
     let mut sequence = 1u32;
     let mut samples = VecDeque::<f64>::with_capacity(2048);
+    let mut stages = StageSamples::default();
     let mut ack_count = 0u64;
     let mut report_at = Instant::now() + Duration::from_secs(5);
     while let Some(frame) = queue.pop() {
         let source_timestamp_micros = frame.source_timestamp_micros;
+        let handler_entry_micros = frame.handler_entry_micros;
+        let enqueued_micros = frame.enqueued_micros;
+        let write_started_micros = unix_time_micros();
         match write_frame_and_ack(&mut stream, sequence, frame) {
             Ok(_pointer_count) => {
-                let age_micros = unix_time_micros().saturating_sub(source_timestamp_micros);
+                let acked_micros = unix_time_micros();
+                stages.record(
+                    source_timestamp_micros,
+                    handler_entry_micros,
+                    enqueued_micros,
+                    write_started_micros,
+                    acked_micros,
+                );
+                let age_micros = acked_micros.saturating_sub(source_timestamp_micros);
                 samples.push_back(age_micros as f64 / 1000.0);
                 if samples.len() > 2048 {
                     samples.pop_front();
@@ -449,8 +557,9 @@ fn outbound_worker(
                     sorted.sort_by(f64::total_cmp);
                     let (input_coalesced, input_dropped) = input_motion_counters.take();
                     let (tcp_coalesced, tcp_dropped) = queue.take_motion_counters();
+                    let stage_report = stages.report();
                     println!(
-                        "TOUCH_STATS count={ack_count} input_coalesced={input_coalesced} input_dropped={input_dropped} tcp_coalesced={tcp_coalesced} tcp_dropped={tcp_dropped} evdev_ack_p50_ms={:.2} evdev_ack_p95_ms={:.2} evdev_ack_p99_ms={:.2}",
+                        "TOUCH_STATS count={ack_count} input_coalesced={input_coalesced} input_dropped={input_dropped} tcp_coalesced={tcp_coalesced} tcp_dropped={tcp_dropped} evdev_ack_p50_ms={:.2} evdev_ack_p95_ms={:.2} evdev_ack_p99_ms={:.2}{stage_report}",
                         percentile(&sorted, 0.50),
                         percentile(&sorted, 0.95),
                         percentile(&sorted, 0.99),
@@ -479,6 +588,7 @@ struct Client {
     worker: Option<JoinHandle<()>>,
     active: Vec<Pointer>,
     source_timestamp_micros: u128,
+    handler_entry_micros: u128,
     input_motion_counters: Arc<input::InputMotionCounters>,
 }
 
@@ -523,12 +633,17 @@ impl Client {
             worker: Some(worker),
             active: Vec::new(),
             source_timestamp_micros: unix_time_micros(),
+            handler_entry_micros: unix_time_micros(),
             input_motion_counters,
         })
     }
 
     fn set_source_timestamp_micros(&mut self, timestamp_micros: u128) {
         self.source_timestamp_micros = timestamp_micros;
+    }
+
+    fn set_handler_entry_micros(&mut self, timestamp_micros: u128) {
+        self.handler_entry_micros = timestamp_micros;
     }
 
     fn check_status(&self) -> io::Result<()> {
@@ -564,6 +679,8 @@ impl Client {
             action_index,
             pointers,
             source_timestamp_micros: self.source_timestamp_micros,
+            handler_entry_micros: self.handler_entry_micros,
+            enqueued_micros: unix_time_micros(),
         }) {
             return Err("Android touch output queue is closed".into());
         }
@@ -898,11 +1015,14 @@ fn run_control_session(profile_path: PathBuf) -> Result<(), Box<dyn std::error::
     let control_result = input::run_selected(
         &paths,
         Arc::clone(&client.input_motion_counters),
+        INPUT_TICK,
         |message, input_control| {
+            let handler_entry_micros = unix_time_micros();
             let source_timestamp_micros = match &message {
                 input::DeviceMessage::Frame(frame) => frame.timestamp_micros,
-                _ => unix_time_micros(),
+                _ => handler_entry_micros,
             };
+            client.set_handler_entry_micros(handler_entry_micros);
             client.set_source_timestamp_micros(source_timestamp_micros);
             if let Some(mouse) = android_mouse.as_ref()
                 && let Some((x, y)) = mouse.take_position()
@@ -1179,7 +1299,7 @@ fn run_control_session(profile_path: PathBuf) -> Result<(), Box<dyn std::error::
             let mouse_path = match &message {
                 input::DeviceMessage::Frame(frame) => profile.is_mouse_device(&frame.path),
                 input::DeviceMessage::Removed { path } => profile.is_mouse_device(path),
-                input::DeviceMessage::Tick => false,
+                input::DeviceMessage::Tick { .. } => false,
             };
             // Compute mapped-button routing once so the native mouse bridge
             // and TouchMapper can never consume the same button edge.
@@ -1236,6 +1356,7 @@ fn run_control_session(profile_path: PathBuf) -> Result<(), Box<dyn std::error::
                         Ok(())
                     }
                 };
+                let intercept_wheel = mapper.consumes_mouse_wheel();
                 let mut send_camera_touch = |event| {
                     match event {
                 TouchDragEvent::Down(position) => mapper.camera_drag_start(position, &mut |action, index, pointers| {
@@ -1278,9 +1399,17 @@ fn run_control_session(profile_path: PathBuf) -> Result<(), Box<dyn std::error::
 
                         let mut mouse_frame = frame.clone();
                         let mut route_index = 0usize;
-                        mouse_frame.events.retain(|_| {
+                        mouse_frame.events.retain(|event| {
                             let route = mouse_routes[route_index];
                             route_index += 1;
+                            if intercept_wheel
+                                && event.event_type == 2
+                                && (event.code == 6 || event.code == 8)
+                            {
+                                // Zoom controls convert wheel notches into
+                                // pinch gestures; do not also scroll Android.
+                                return false;
+                            }
                             route.is_none()
                         });
                         mouse_look.handle_frame_with_touch(
@@ -1331,7 +1460,7 @@ fn run_control_session(profile_path: PathBuf) -> Result<(), Box<dyn std::error::
                         }
                         android_cursor.device_removed();
                     }
-                    input::DeviceMessage::Tick => {}
+                    input::DeviceMessage::Tick { .. } => {}
                 }
             }
             if let (Some(routes), input::DeviceMessage::Frame(frame)) =
@@ -1485,6 +1614,9 @@ fn print_usage() {
     eprintln!("  waytouch-host protocol-info");
     eprintln!("  waytouch-host uinput-test   (moves pointer slightly and tests buttons/scroll)");
     eprintln!(
+        "  waytouch-host bench [ms]    (simulated input scheduling benchmark, no devices needed)"
+    );
+    eprintln!(
         "    Mouse output: /dev/uinput virtual mouse; normal pointer motion + right-button relative look"
     );
 }
@@ -1532,6 +1664,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             run_disconnect_test(x, y)
         }
         Some("uinput-test") if args.len() == 1 => run_uinput_test(),
+        Some("bench") if args.len() <= 2 => {
+            let duration_ms = args
+                .get(1)
+                .and_then(|value| value.parse::<u64>().ok())
+                .unwrap_or(5_000);
+            bench::run(duration_ms)
+        }
         Some("protocol-info") if args.len() == 1 => {
             println!(
                 "WayTouch protocol: WTCH v2 touch (10 pointers); mouse is forwarded through the host uinput virtual device"
@@ -1620,11 +1759,14 @@ mod outbound_queue_tests {
     use std::time::Instant;
 
     fn movement_frame(x: f32, y: f32) -> OutboundFrame {
+        let now = unix_time_micros();
         OutboundFrame {
             action: Action::Move,
             action_index: 0,
             pointers: vec![Pointer::finger(0, x, y)],
-            source_timestamp_micros: unix_time_micros(),
+            source_timestamp_micros: now,
+            handler_entry_micros: now,
+            enqueued_micros: now,
         }
     }
 
@@ -1650,6 +1792,8 @@ mod outbound_queue_tests {
             action_index: 0,
             pointers: vec![Pointer::finger(0, 1.0, 1.0)],
             source_timestamp_micros: unix_time_micros(),
+            handler_entry_micros: unix_time_micros(),
+            enqueued_micros: unix_time_micros(),
         }));
         assert!(queue.push(movement_frame(2.0, 2.0)));
         assert!(queue.push(OutboundFrame {
@@ -1657,12 +1801,16 @@ mod outbound_queue_tests {
             action_index: 0,
             pointers: vec![Pointer::finger(0, 2.0, 2.0)],
             source_timestamp_micros: unix_time_micros(),
+            handler_entry_micros: unix_time_micros(),
+            enqueued_micros: unix_time_micros(),
         }));
         assert!(queue.push(OutboundFrame {
             action: Action::Down,
             action_index: 0,
             pointers: vec![Pointer::finger(1, 3.0, 3.0)],
             source_timestamp_micros: unix_time_micros(),
+            handler_entry_micros: unix_time_micros(),
+            enqueued_micros: unix_time_micros(),
         }));
 
         // The queue is now full of transitions. A real writer frees one slot
@@ -1673,6 +1821,8 @@ mod outbound_queue_tests {
             action_index: 0,
             pointers: vec![Pointer::finger(1, 3.0, 3.0)],
             source_timestamp_micros: unix_time_micros(),
+            handler_entry_micros: unix_time_micros(),
+            enqueued_micros: unix_time_micros(),
         }));
 
         let actions = (0..3)
@@ -1766,5 +1916,41 @@ mod outbound_queue_tests {
             queue.push(movement_frame(index as f32, index as f32));
         }
         assert!(queue.state.lock().unwrap().frames.len() <= 8);
+    }
+}
+
+#[cfg(test)]
+mod stage_latency_tests {
+    use super::*;
+
+    #[test]
+    fn stage_samples_record_the_expected_breakdown_and_percentiles() {
+        let mut stages = StageSamples::default();
+        // capture 1.0ms, mapping 0.5ms, queue 0.25ms, transport 4.0ms, total 5.75ms
+        stages.record(1_000_000, 1_001_000, 1_001_500, 1_001_750, 1_005_750);
+        // capture 2.0ms, mapping 1.0ms, queue 0.5ms, transport 6.0ms, total 9.5ms
+        stages.record(10_000_000, 10_002_000, 10_003_000, 10_003_500, 10_009_500);
+        // capture 1.5ms, mapping 0.75ms, queue 0.25ms, transport 5.5ms, total 8.0ms
+        stages.record(20_000_000, 20_001_500, 20_002_250, 20_002_500, 20_008_000);
+        let report = stages.report();
+        assert!(report.contains("stage_capture_p50_ms=1.50"), "{report}");
+        assert!(report.contains("stage_capture_p95_ms=2.00"), "{report}");
+        assert!(report.contains("stage_capture_max_ms=2.00"), "{report}");
+        assert!(report.contains("stage_mapping_p50_ms=0.75"), "{report}");
+        assert!(report.contains("stage_queue_p50_ms=0.25"), "{report}");
+        assert!(report.contains("stage_transport_p50_ms=5.50"), "{report}");
+        assert!(report.contains("stage_total_p50_ms=8.00"), "{report}");
+        assert!(report.contains("stage_total_max_ms=9.50"), "{report}");
+        // Buffers are drained after a report window.
+        assert!(stages.report().contains("stage_total_p50_ms=0.00"));
+    }
+
+    #[test]
+    fn missing_timestamps_clamp_to_zero_instead_of_wrapping() {
+        let mut stages = StageSamples::default();
+        stages.record(10_000, 5_000, 4_000, 3_000, 2_000);
+        let report = stages.report();
+        assert!(report.contains("stage_total_p50_ms=0.00"), "{report}");
+        assert!(report.contains("stage_transport_p50_ms=0.00"), "{report}");
     }
 }

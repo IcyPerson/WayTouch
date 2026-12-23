@@ -87,8 +87,9 @@ java -cp "$R8_JAR" com.android.tools.r8.D8 --min-api 28 --lib "$ANDROID_JAR" \
 
 echo "[6/7] Checking Qt 6 / Material interface"
 "$PYTHON_BIN" -c 'import PySide6; print(PySide6.__version__)'
-"$PYTHON_BIN" -m py_compile "$ROOT/gui/waytouch.py" "$ROOT/gui/test_qml.py" "$ROOT/gui/test_i18n.py" "$ROOT/gui/test_backend_live.py" "$ROOT/gui/test_backend_conflict.py" "$ROOT/gui/test_controller_state.py" "$ROOT/gui/test_profile_shapes.py" "$ROOT/scripts/test-input-pipeline.py" "$ROOT/scripts/test-android-bootstrap.py" "$ROOT/scripts/test-touchdrag-stress.py"
+"$PYTHON_BIN" -m py_compile "$ROOT/gui/waytouch.py" "$ROOT/gui/waytouch_model.py" "$ROOT/gui/test_qml.py" "$ROOT/gui/test_i18n.py" "$ROOT/gui/test_backend_live.py" "$ROOT/gui/test_backend_conflict.py" "$ROOT/gui/test_controller_state.py" "$ROOT/gui/test_profile_shapes.py" "$ROOT/gui/test_profile_model.py" "$ROOT/gui/test_runtime_services.py" "$ROOT/scripts/test-overlay-contracts.py" "$ROOT/scripts/latency-report.py" "$ROOT/scripts/test-input-pipeline.py" "$ROOT/scripts/test-android-bootstrap.py" "$ROOT/scripts/test-touchdrag-stress.py"
 "$PYTHON_BIN" "$ROOT/scripts/test-android-bootstrap.py"
+"$PYTHON_BIN" "$ROOT/scripts/test-overlay-contracts.py"
 
 # Compile the Persian translation catalog. The .qm is required by the i18n
 # regression check below and by scripts/build-appimage.sh, and is a build
@@ -109,8 +110,12 @@ QT_QPA_PLATFORM=offscreen "$PYTHON_BIN" "$ROOT/gui/test_qml.py"
 QT_QPA_PLATFORM=offscreen "$PYTHON_BIN" "$ROOT/gui/test_backend_conflict.py"
 QT_QPA_PLATFORM=offscreen "$PYTHON_BIN" "$ROOT/gui/test_controller_state.py"
 QT_QPA_PLATFORM=offscreen "$PYTHON_BIN" "$ROOT/gui/test_profile_shapes.py"
+QT_QPA_PLATFORM=offscreen "$PYTHON_BIN" "$ROOT/gui/test_profile_model.py"
+QT_QPA_PLATFORM=offscreen "$PYTHON_BIN" "$ROOT/gui/test_runtime_services.py"
+"$PYTHON_BIN" "$ROOT/scripts/test-overlay-contracts.py"
+"$PYTHON_BIN" -m py_compile "$ROOT/scripts/latency-report.py"
 QT_QPA_PLATFORM=offscreen WAYTOUCH_UI_LANG=fa "$PYTHON_BIN" "$ROOT/gui/test_i18n.py"
-bash -n "$ROOT/scripts/start-server.sh" "$ROOT/scripts/waytouch-gui" "$ROOT/scripts/install-desktop.sh" "$ROOT/scripts/build-android-editor.sh" "$ROOT/scripts/install-android-editor.sh" "$ROOT/scripts/install-release.sh" "$ROOT/scripts/install-from-release.sh" "$ROOT/scripts/build-appimage.sh" "$ROOT/AppImage/AppRun" "$ROOT/scripts/release.sh" "$ROOT/scripts/install-kotlin.sh" "$ROOT/scripts/setup-dev.sh" "$ROOT/scripts/doctor.sh" "$ROOT/scripts/setup-input-permissions.sh"
+bash -n "$ROOT/scripts/start-server.sh" "$ROOT/scripts/waytouch-gui" "$ROOT/scripts/install-desktop.sh" "$ROOT/scripts/build-android-editor.sh" "$ROOT/scripts/install-android-editor.sh" "$ROOT/scripts/install-release.sh" "$ROOT/scripts/install-from-release.sh" "$ROOT/scripts/build-appimage.sh" "$ROOT/AppImage/AppRun" "$ROOT/scripts/release.sh" "$ROOT/scripts/install-kotlin.sh" "$ROOT/scripts/setup-dev.sh" "$ROOT/scripts/doctor.sh" "$ROOT/scripts/setup-input-permissions.sh" "$ROOT/scripts/validate-waydroid.sh"
 
 echo "[7/7] Building the Android notification layout editor APK"
 bash "$ROOT/scripts/build-android-editor.sh"

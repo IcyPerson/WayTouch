@@ -2,21 +2,30 @@
 
 **Map a Linux keyboard and mouse to touch controls and mouse input in Waydroid.**
 
-[فارسی](README.fa.md) · [Contributing](CONTRIBUTING.md) · [Product readiness](docs/PRODUCTIZATION_ROADMAP.md) · [Changelog](CHANGELOG.md)
+[فارسی](README.fa.md) · [Architecture](docs/ARCHITECTURE.md) · [Protocols](docs/PROTOCOL.md) · [Contributing](CONTRIBUTING.md) · [Product readiness](docs/PRODUCTIZATION_ROADMAP.md) · [Changelog](CHANGELOG.md)
 
-WayTouch lets you control Android apps in Waydroid with the keyboard and mouse connected to your Linux computer. The Rust host reads Linux input events and sends mapped actions to an Android service. A Qt desktop app manages devices and profiles; the Android editor lets you arrange the on-screen controls.
+WayTouch lets you control Android apps in Waydroid with the keyboard and mouse connected to your Linux computer. The Rust host reads Linux input events and sends mapped actions to an Android service. A Qt desktop app provides a BlueStacks-style Game Controls workspace — dashboard, control scheme selector, full-screen Controls Editor, profile manager and mouse tuning — while the Android editor arranges the on-screen controls inside Waydroid.
 
 WayTouch targets Linux x86_64 and Waydroid. Input support varies between Android apps and games, so mappings and screen positions may need to be adjusted for each game.
 
 ## What it does
 
-- Maps keyboard keys to Android touch buttons.
-- Provides a virtual movement joystick, with configurable keys and position.
+- Maps keyboard keys and mouse buttons to Android touch controls through a generic, extensible control model.
+- Control types: **Tap Spot** (hold / toggle / timed pulse), **Repeated Tap** (interval, maximum rate, toggle / hold), **D-Pad** (8-direction joystick, diagonal normalisation), **Aim / Camera** (touch drag and relative mouse with F2 Aim lock), **Swipe** (animated one-shot or continuous drag), **Zoom** (two-finger pinch with optional mouse-wheel interception) and **Macro / Multi-action** (timed touch sequences).
+- Ships a **Free Fire** sample profile (WASD, Space, R, C, Shift, F, 1/2, left/right mouse) and a portable default template.
+- Provides a full-screen **Controls Editor** with drag & drop toolbox, grid snap, alignment guides, resize, multi-select, undo/redo, zoom/pan, keyboard/mouse binding capture, live preview and an optional live Waydroid screen capture.
+- Manages profiles: create, rename, duplicate, delete, import, export, backup, restore, reset, plus multiple control schemes per game.
 - Sends mouse movement, buttons, and scroll as native Android mouse input.
 - Supports **Relative Mouse** and **Touch Drag** camera control.
 - Lets you adjust sensitivity, inversion, smoothing, deadzone, cursor speed, and other mouse settings.
 - Supports up to 10 simultaneous touch pointers.
 - Includes an Android layout editor for moving controls and changing their bindings.
+- **In-game controls overlay** on Android: key labels, D-Pad ring, Aim region and activation state, plus the custom cursor, drawn in **one** non-touchable, non-focusable overlay window while the controller runs. Window alpha is kept within `InputManager.getMaximumObscuringOpacityForTouch()` (read at runtime) so touches pass through on Android 12+; opacity/show are controlled from Game Controls.
+- **Deadline input scheduler**: timed controls keep running under continuous keyboard/mouse load (see `waytouch-host bench`).
+- **Game detection**: optional auto profile selection by real Android package (`dumpsys activity`), with safe input release before switching.
+- **Live screen preview** in the Controls Editor (non-blocking 1.2 s refresh via ADB with backoff on failure).
+- **Calibration workflow**: the editor's **Calibrate** dialog can sync the display size/rotation from Android (`DISPLAY`), capture the live screen and guide Free Fire placement.
+- **Per-stage latency telemetry** (`capture` / `mapping` / `queue` / `transport` / `total`) with a methodology in `docs/LATENCY.md` and `scripts/latency-report.py`.
 
 ## How it works
 
@@ -43,9 +52,10 @@ The host handles physical input and mapping. The Android service injects touch a
 | `rust-host/` | Linux input handling, mapping, mouse control, device discovery, and CLI |
 | `android-server/` | Kotlin service that runs in the Waydroid Android environment |
 | `android-editor/` | Android app, notification controls, and on-screen layout editor |
-| `gui/` | PySide6 and Qt Quick desktop interface |
+| `gui/` | PySide6 backend (`waytouch.py`), Qt-free schema model (`waytouch_model.py`), Qt Quick workspace (`main.qml`, `pages/`, `components/`) |
 | `profiles/` | Input bindings, device paths, and control layout settings |
 | `scripts/` | Build, setup, installation, startup, and device-test scripts |
+| `docs/` | Architecture (`ARCHITECTURE.md`), wire protocols and profile format (`PROTOCOL.md`) |
 | `assets/` | Application artwork and icons |
 | `.github/` | GitHub Actions workflow and pull request template |
 
@@ -256,15 +266,33 @@ In **Input devices**, discover your keyboard and mouse, select the devices WayTo
 
 To add a desktop application-menu entry, run `./scripts/install-desktop.sh`.
 
+## Game Controls and the Controls Editor
+
+The desktop window has a persistent sidebar with eight sections: **Dashboard**, **Game Controls**, **Control Profiles**, **Input Devices**, **Mouse Settings**, **Android / Waydroid**, **Diagnostics** and **General Settings**. The top toolbar always shows the controller state, Android bridge state, the F2 Aim-lock banner and Start / Stop.
+
+**Game Controls** contains the master *Enable Game Controls* switch (mapped touches become inert while the mouse camera keeps working), *Show on-screen controls*, overlay opacity, the control-scheme selector, the keyboard profile selector, mouse sensitivity X/Y, aim sensitivity and the advanced mouse settings.
+
+**Open Controls Editor** opens a full-screen editor with:
+
+- a canvas proportional to `display.width × display.height`, optionally showing a live Waydroid screenshot (press **Capture screen**; requires ADB);
+- a toolbox on the right with the seven implemented control types (drag onto the canvas or click to add);
+- a properties panel on the left for the selected control (id, label, enabled, visible, opacity, activation, binding, and all type-specific options);
+- toolbar actions: Cancel, Save, Undo, Redo, Reset, zoom, Fit, Grid, Snap, Hints, Capture screen, Live preview and a profile picker;
+- drag to move (multi-select with Ctrl/Shift-click), resize handle, duplicate/delete/rename, alignment guides, grid snap, keyboard binding capture (Qt keys are translated to Linux evdev codes) and mouse-button binding.
+
+Changes are written through the backend and validated by the Rust host on Save. Cancel reverts to the last saved profile. Closing the editor unloads it and resumes background status polling.
+
+> Gamepad mapping is reserved for a future release: the schema knows the type, but the engine does not implement it and the UI says so explicitly.
+
 ## Profiles and input devices
 
-`profiles/default.json` is a **portable template**: it ships with an empty device list, a neutral fallback display size (calibrated from the Android display at every start) and a full example layout. Run **Discover input devices** in the desktop app, or the following command, to fill in your computer's devices on first use:
+`profiles/default.json` is a **portable template** (schema 2): it ships with an empty device list, a neutral fallback display size (calibrated from the Android display at every start) and a full example control layout. `profiles/free-fire.json` is a Free Fire starter layout with the bindings listed above. Run **Discover input devices** in the desktop app, or the following command, to fill in your computer's devices on first use:
 
 ```bash
 ./rust-host/target/release/waytouch-host discover --apply profiles/default.json
 ```
 
-The template and every saved profile carry a `schema_version` field. Profiles written by a newer WayTouch still load on an older host (unknown fields are ignored); a newer `schema_version` is rejected with a clear update message instead of a cryptic parse error.
+The template and every saved profile carry a `schema_version` field. Version 2 adds the typed `controls` array and multiple `schemes`; version 1 profiles load and migrate transparently on first use. Profiles written by a newer WayTouch still load on an older host (unknown fields are ignored); a newer `schema_version` is rejected with a clear update message instead of a cryptic parse error. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and [`docs/PROTOCOL.md`](docs/PROTOCOL.md) for the full schema.
 
 ### Writing key bindings by hand
 
@@ -339,7 +367,17 @@ The profile was saved by a newer WayTouch release. Update WayTouch (or remove th
 
 ## Tests
 
-`make build` runs the available Rust, Python, Qt/QML, Android compilation, and packaging checks. Tests that need a running Waydroid device are separate:
+`make build` runs the available Rust, Python, Qt/QML, Android compilation, and packaging checks. Device-independent highlights:
+
+- `./rust-host/target/release/waytouch-host bench 10000` — input scheduling benchmark under keyboard/mouse/simultaneous flood (deadline misses, p50/p95/p99 timing error, pointer high-water mark, disconnect recovery).
+- `QT_QPA_PLATFORM=offscreen python gui/test_runtime_services.py` — overlay payload + OVERLAY protocol against a fake authenticated endpoint, live screen preview lifecycle, foreground-package parsing and safe profile auto-switching.
+
+- `cargo test --manifest-path rust-host/Cargo.toml` — 131 tests covering protocol framing, control migration, tap/repeat/swipe/zoom/macro timing, rate caps, device loss and layout merging.
+- `QT_QPA_PLATFORM=offscreen python gui/test_profile_model.py` — end-to-end profile manager and control model checks against the real Rust validator.
+- `QT_QPA_PLATFORM=offscreen python gui/test_qml.py` — headless QML load, 8-section navigation and lazy Controls Editor interaction.
+- `QT_QPA_PLATFORM=offscreen WAYTOUCH_UI_LANG=fa python gui/test_i18n.py` — catalog completeness, locale detection and RTL mirroring.
+
+Tests that need a running Waydroid device are separate:
 
 ```bash
 python3 scripts/test-input-pipeline.py
@@ -361,4 +399,10 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup, build command
 - WayTouch is designed for Waydroid. Other Android environments are not covered by the current setup scripts.
 - Game compatibility depends on how each game handles injected touch and mouse events.
 - The default profile is a portable template: screen positions and bindings are examples and still need to match the game and display in use.
+- The Android editor edits the shared Tap / D-Pad layout; schema 2-only control types (Repeated Tap, Swipe, Zoom, Macro) are edited in the desktop Controls Editor. The layout wire format is unchanged.
+- Gamepad mapping (`gamepad_button`) and the reserved types Free Look, MOBA D-Pad, MOBA Skill Pad and Tilt have schema definitions only.
+- Live screen capture / live preview in the editor requires a connected ADB device with the game already open.
+- The Android in-game overlay is compile- and contract-verified (single window, window-level alpha, platform obscuring-opacity query); touch pass-through on real Waydroid/Android 12+ devices must be validated with `scripts/validate-waydroid.sh` and is listed as **Not Tested** in the 2.4.0 report.
+- Android editor editing still covers Tap + D-Pad only; schema 2-only control types are edited on the desktop (the passive overlay displays all implemented types).
+- Gamepad mapping and the reserved types (Free Look, MOBA D-Pad, MOBA Skill Pad, Tilt) remain schema-only.
 - Captured input devices are unavailable to other desktop applications while the controller is active.

@@ -93,6 +93,8 @@ The normal build and GitHub Actions CI do **not** need a running Waydroid instan
 
 Run these only when the relevant device and permissions are available:
 
+- QT_QPA_PLATFORM=offscreen python3 gui/test_profile_model.py — schema 2 control model, profile manager, backup/restore and Android layout merge checks against the real Rust validator.
+- QT_QPA_PLATFORM=offscreen python3 gui/test_qml.py — headless workspace load, eight-section navigation and lazy Controls Editor interaction.
 - python3 scripts/test-input-pipeline.py — end-to-end input forwarding with Waydroid.
 - python3 gui/test_backend_live.py — briefly acquires exclusive evdev access to configured input devices; do not run while you need the mouse/keyboard.
 - python3 scripts/test-touchdrag-stress.py — connected-device touch-drag stress validation.

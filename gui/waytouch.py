@@ -18,6 +18,7 @@ import socket
 import stat
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -25,6 +26,8 @@ from typing import Any
 from PySide6.QtCore import (
     QObject, Property, QProcess, QLocale, QTranslator, Qt, QThread, QTimer, Signal, Slot
 )
+
+import waytouch_model as wtm
 
 ROOT = Path(os.environ.get("WAYTOUCH_ROOT", Path(__file__).resolve().parents[1])).expanduser().resolve()
 HOST = ROOT / "rust-host" / "target" / "release" / "waytouch-host"
@@ -38,6 +41,31 @@ MAX_LOG_LINES = 700
 # Set when a right-to-left translation catalog is installed; read by the
 # QML workspace through the uiRightToLeft property to mirror the layout.
 _UI_LAYOUT_RTL = False
+
+
+
+# Linux evdev KEY_* codes -> canonical display names for the editor.
+_EVDEV_KEY_NAMES: dict[int, str] = {
+    1: "Esc", 2: "1", 3: "2", 4: "3", 5: "4", 6: "5", 7: "6", 8: "7", 9: "8",
+    10: "9", 11: "0", 12: "-", 13: "=", 14: "Backspace", 15: "Tab", 16: "Q",
+    17: "W", 18: "E", 19: "R", 20: "T", 21: "Y", 22: "U", 23: "I", 24: "O",
+    25: "P", 26: "[", 27: "]", 28: "Enter", 29: "LeftCtrl", 30: "A", 31: "S",
+    32: "D", 33: "F", 34: "G", 35: "H", 36: "J", 37: "K", 38: "L", 39: ";",
+    40: "'", 41: "`", 42: "LeftShift", 43: "\\", 44: "Z", 45: "X", 46: "C",
+    47: "V", 48: "B", 49: "N", 50: "M", 51: ",", 52: ".", 53: "/", 54: "RightShift",
+    56: "LeftAlt", 57: "Space", 58: "CapsLock", 59: "F1", 60: "F2", 61: "F3",
+    62: "F4", 63: "F5", 64: "F6", 65: "F7", 66: "F8", 67: "F9", 68: "F10",
+    87: "F11", 88: "F12", 97: "RightCtrl", 100: "RightAlt", 102: "Home",
+    103: "Up", 104: "PageUp", 105: "Left", 106: "Right", 107: "End", 108: "Down",
+    109: "PageDown", 110: "Insert", 111: "Delete",
+}
+
+
+def key_name_for_code(code: int, source: str = "key") -> str:
+    if source == "mouse":
+        return {272: "Left Click", 273: "Right Click", 274: "Middle Click",
+                275: "Side Click", 276: "Extra Click"}.get(code, f"Mouse {code}")
+    return _EVDEV_KEY_NAMES.get(code, f"Key {code}")
 
 
 def ui_languages() -> list[str]:
@@ -215,6 +243,11 @@ class WayTouchBackend(QObject):
     logChanged = Signal()
     statusMessageChanged = Signal()
     latencyStatsChanged = Signal()
+    undoStateChanged = Signal()
+    uiSettingsChanged = Signal()
+    schemesChanged = Signal()
+    profilesChanged = Signal()
+    screenCaptureChanged = Signal()
     quitRequested = Signal()
 
     def __init__(self, auto_probe: bool = True) -> None:
@@ -248,6 +281,32 @@ class WayTouchBackend(QObject):
         self._scan_process: QProcess | None = None
         self._discovery_process: QProcess | None = None
         self._test_process: QProcess | None = None
+        self._undo_stack: list[dict[str, Any]] = []
+        self._redo_stack: list[dict[str, Any]] = []
+        self._edit_transaction_depth = 0
+        self._edit_transaction_pushed = False
+        self._editor_open = False
+        self._screen_capture_path = ""
+        self._screen_capture_stamp = 0
+        self._ui_settings: dict[str, Any] = self._load_ui_settings()
+        self._status_polling_was_active = False
+        self._overlay_revision = 0
+        self._overlay_last_result = ""
+        self._overlay_lock = threading.Lock()
+        self._screen_preview_timer: QTimer | None = None
+        self._screen_preview_process: QProcess | None = None
+        self._screen_preview_enabled = False
+        self._screen_preview_failures = 0
+        self._screen_preview_base_interval_ms = 1200
+        self._detection_process: QProcess | None = None
+        self._detection_timer = QTimer(self)
+        self._detection_timer.setInterval(4000)
+        self._detection_timer.timeout.connect(self._poll_foreground_package)
+        self._last_detected_package = ""
+        self._pending_profile_switch: Path | None = None
+        self._resume_after_profile_switch = False
+        if bool(self._ui_settings.get("auto_profile_detection", False)):
+            self._detection_timer.start()
 
         self._load_initial_profile()
         self._refresh_profile_files()
@@ -322,6 +381,98 @@ class WayTouchBackend(QObject):
         """True when the active UI language is right-to-left (for example Persian)."""
         return _UI_LAYOUT_RTL
 
+    @Property("QVariantList", notify=profilesChanged)
+    def profiles(self) -> list[dict[str, Any]]:
+        """Profile catalogue for the profile manager (name, path, game, scheme, controls)."""
+        return self._profile_catalogue()
+
+    @Property(str, notify=profileChanged)
+    def profileGamePackage(self) -> str:
+        if not isinstance(self._profile, dict):
+            return ""
+        return str(self._profile.get("game_package", "") or "")
+
+    @Property(bool, notify=uiSettingsChanged)
+    def autoProfileDetection(self) -> bool:
+        return bool(self._ui_settings.get("auto_profile_detection", False))
+
+    @Property("QVariantMap", notify=profileChanged)
+    def gameControls(self) -> dict[str, Any]:
+        return dict(self._profile.get("game_controls", {})) if isinstance(self._profile, dict) else {}
+
+    @Property("QVariantList", notify=schemesChanged)
+    def schemes(self) -> list[dict[str, Any]]:
+        result: list[dict[str, Any]] = []
+        active = self._profile.get("active_scheme") if isinstance(self._profile, dict) else None
+        for scheme in self._profile.get("schemes", []) if isinstance(self._profile, dict) else []:
+            if not isinstance(scheme, dict):
+                continue
+            controls = scheme.get("controls", [])
+            result.append({
+                "id": str(scheme.get("id", "")),
+                "name": str(scheme.get("name", scheme.get("id", ""))),
+                "controlCount": len(controls) if isinstance(controls, list) else 0,
+                "active": scheme.get("id") == active,
+            })
+        return result
+
+    @Property(str, notify=schemesChanged)
+    def activeScheme(self) -> str:
+        if not isinstance(self._profile, dict):
+            return ""
+        return str(self._profile.get("active_scheme", ""))
+
+    @Property(bool, notify=undoStateChanged)
+    def canUndo(self) -> bool:
+        return bool(self._undo_stack)
+
+    @Property(bool, notify=undoStateChanged)
+    def canRedo(self) -> bool:
+        return bool(self._redo_stack)
+
+    @Property(int, notify=undoStateChanged)
+    def undoDepth(self) -> int:
+        return len(self._undo_stack)
+
+    @Property(int, notify=undoStateChanged)
+    def redoDepth(self) -> int:
+        return len(self._redo_stack)
+
+    @Property("QVariantMap", notify=uiSettingsChanged)
+    def uiSettings(self) -> dict[str, Any]:
+        return dict(self._ui_settings)
+
+    @Property(bool, notify=uiSettingsChanged)
+    def editorOpen(self) -> bool:
+        return self._editor_open
+
+    @Property(str, notify=screenCaptureChanged)
+    def screenCapturePath(self) -> str:
+        return self._screen_capture_path
+
+    @Property(int, notify=screenCaptureChanged)
+    def screenCaptureStamp(self) -> int:
+        return self._screen_capture_stamp
+
+    @Property(bool, notify=screenCaptureChanged)
+    def screenPreviewEnabled(self) -> bool:
+        return self._screen_preview_enabled
+
+    @Property(str, notify=serverStateChanged)
+    def diagnosticsSummary(self) -> str:
+        lines = [
+            f"WayTouch desktop: controller={self._controller_state} server={self._server_state} ready={self._server_ready}",
+            f"Profile: {self._profile_path.name} ({self._profile_path})",
+            f"Profile revision: {self._profile.get('layout_revision', 0)} schema={self._profile.get('schema_version', '?')}",
+            f"Controls: {len(self._profile.get('controls', []))} Schemes: {len(self._profile.get('schemes', []))}",
+            f"Display: {self._profile.get('display', {}).get('width', '?')}x{self._profile.get('display', {}).get('height', '?')} rotation={self._profile.get('display', {}).get('rotation', 0)}",
+            f"Latency: {self._latency_summary}",
+            f"Last status: {self._status_message}",
+            "Log tail:",
+        ]
+        lines.extend(self._log_text.splitlines()[-12:])
+        return "\n".join(lines)
+
     def _set_status(self, message: str) -> None:
         if message != self._status_message:
             self._status_message = message
@@ -341,16 +492,38 @@ class WayTouchBackend(QObject):
             r"tcp_coalesced=(\d+) tcp_dropped=(\d+) "
             r"evdev_ack_p50_ms=([0-9.]+) evdev_ack_p95_ms=([0-9.]+) evdev_ack_p99_ms=([0-9.]+)"
         )
+        stage_pattern = re.compile(
+            r"stage_capture_p50_ms=([0-9.]+) stage_capture_p95_ms=([0-9.]+) "
+            r"stage_capture_p99_ms=([0-9.]+) stage_capture_max_ms=([0-9.]+) "
+            r"stage_mapping_p50_ms=([0-9.]+) stage_mapping_p95_ms=([0-9.]+) "
+            r"stage_mapping_p99_ms=([0-9.]+) stage_mapping_max_ms=([0-9.]+) "
+            r"stage_queue_p50_ms=([0-9.]+) stage_queue_p95_ms=([0-9.]+) "
+            r"stage_queue_p99_ms=([0-9.]+) stage_queue_max_ms=([0-9.]+) "
+            r"stage_transport_p50_ms=([0-9.]+) stage_transport_p95_ms=([0-9.]+) "
+            r"stage_transport_p99_ms=([0-9.]+) stage_transport_max_ms=([0-9.]+) "
+            r"stage_total_p50_ms=([0-9.]+) stage_total_p95_ms=([0-9.]+) "
+            r"stage_total_p99_ms=([0-9.]+) stage_total_max_ms=([0-9.]+)"
+        )
         for match in stats_pattern.finditer(message):
             count, input_coalesced, input_dropped, tcp_coalesced, tcp_dropped = (
                 int(match.group(i)) for i in range(1, 6)
             )
             p50, p95, p99 = (float(match.group(i)) for i in range(6, 9))
-            self._latency_summary = (
+            summary = (
                 f"evdev→ACK p50 {p50:.2f} ms · p95 {p95:.2f} ms · p99 {p99:.2f} ms"
                 f"   |   frames {count} · input drop {input_dropped} · TCP drop {tcp_dropped}"
                 f" · coalesced input/TCP {input_coalesced}/{tcp_coalesced}"
             )
+            stage_match = stage_pattern.search(message)
+            if stage_match:
+                values = [float(group) for group in stage_match.groups()]
+                names = ("capture", "mapping", "queue", "transport", "total")
+                parts = []
+                for index, name in enumerate(names):
+                    s50, s95, s99, smax = values[index * 4:index * 4 + 4]
+                    parts.append(f"{name} {s50:.2f}/{s95:.2f}/{s99:.2f}/{smax:.2f}")
+                summary += "\nStages p50/p95/p99/max ms: " + " · ".join(parts)
+            self._latency_summary = summary
             self.latencyStatsChanged.emit()
         self._log_text += message
         if not self._log_text.endswith("\n"):
@@ -358,11 +531,16 @@ class WayTouchBackend(QObject):
         lines = self._log_text.splitlines()
         if len(lines) > MAX_LOG_LINES:
             self._log_text = "\n".join(lines[-MAX_LOG_LINES:]) + "\n"
-        self.logChanged.emit()
+        try:
+            self.logChanged.emit()
+        except RuntimeError:
+            # A late QProcess signal after the backend was released must not
+            # raise during application shutdown.
+            pass
 
     @staticmethod
     def _ensure_profile_defaults(data: dict[str, Any]) -> None:
-        """Add optional professional mouse/cursor defaults without replacing user values."""
+        """Validate shapes and bring a profile to schema v2 (controls + schemes)."""
         # A hand-edited profile may store an array, string or null where an
         # object is expected; setdefault would then raise AttributeError far
         # away from the loader. Reject such shapes here with a clear message.
@@ -374,6 +552,34 @@ class WayTouchBackend(QObject):
                     f"{type(value).__name__}."
                 )
             return value
+
+        for required in ("display", "devices", "movement", "buttons"):
+            if required in data and data[required] is None:
+                raise ValueError(f"Profile field '{required}' must not be null.")
+        if not isinstance(data.get("display", {}), dict):
+            raise ValueError("Profile field 'display' must be a JSON object.")
+        if not isinstance(data.get("devices", {}), dict):
+            raise ValueError("Profile field 'devices' must be a JSON object.")
+        if not isinstance(data.get("movement", {}), dict):
+            raise ValueError("Profile field 'movement' must be a JSON object.")
+        if "buttons" in data and not isinstance(data.get("buttons"), list):
+            raise ValueError("Profile field 'buttons' must be a JSON array.")
+        if "controls" in data and data.get("controls") is not None and not isinstance(data.get("controls"), list):
+            raise ValueError("Profile field 'controls' must be a JSON array.")
+        if "schemes" in data and data.get("schemes") is not None and not isinstance(data.get("schemes"), list):
+            raise ValueError("Profile field 'schemes' must be a JSON array.")
+
+        schema = data.get("schema_version", wtm.SCHEMA_VERSION)
+        try:
+            schema = int(schema)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Profile field 'schema_version' must be an integer.") from exc
+        if schema > wtm.SCHEMA_VERSION:
+            raise ValueError(
+                f"profile schema version {schema} is newer than this WayTouch app supports "
+                f"({wtm.SCHEMA_VERSION}); update WayTouch to load this profile"
+            )
+        data["schema_version"] = max(schema, wtm.SCHEMA_VERSION)
 
         mouse = as_object(data, "mouse")
         cursor = as_object(mouse, "cursor")
@@ -411,6 +617,49 @@ class WayTouchBackend(QObject):
         }.items():
             acceleration.setdefault(key, value)
 
+        game_controls = as_object(data, "game_controls")
+        for key, value in {
+            "enabled": True,
+            "show_overlay": True,
+            "overlay_opacity": 0.6,
+        }.items():
+            game_controls.setdefault(key, value)
+
+        # Schema v1 -> v2 migration: derive the typed control list once.
+        controls = data.get("controls")
+        if not isinstance(controls, list) or not controls:
+            controls = data["controls"] = wtm.migrate_legacy_controls(data)
+
+        schemes = data.get("schemes")
+        if not isinstance(schemes, list) or not schemes:
+            data["schemes"] = [{
+                "id": "default",
+                "name": "Default",
+                "controls": copy.deepcopy(controls),
+            }]
+            data["active_scheme"] = "default"
+        else:
+            valid_schemes = [
+                scheme for scheme in schemes
+                if isinstance(scheme, dict) and isinstance(scheme.get("controls"), list)
+            ]
+            if not valid_schemes:
+                valid_schemes = [{"id": "default", "name": "Default", "controls": copy.deepcopy(controls)}]
+            data["schemes"] = valid_schemes
+            active_id = data.get("active_scheme")
+            active = next((s for s in valid_schemes if s.get("id") == active_id), None)
+            if active is None:
+                active = valid_schemes[0]
+            data["active_scheme"] = str(active.get("id", "default"))
+            data["controls"] = copy.deepcopy(active["controls"])
+
+        data.setdefault("profile_name", "")
+        data.setdefault("game", "")
+        if not wtm.valid_package_name(str(data.get("game_package", ""))):
+            data["game_package"] = ""
+        data.setdefault("game_package", "")
+        wtm.sync_profile(data)
+
     def _load_initial_profile(self) -> None:
         try:
             data = json.loads(self._profile_path.read_text(encoding="utf-8"))
@@ -419,10 +668,18 @@ class WayTouchBackend(QObject):
             self._ensure_profile_defaults(data)
             self._profile = data
             self._profile.setdefault("layout_revision", 0)
+            self._reset_history()
             self._append_log(f"Profile loaded: {self._profile_path}")
-        except (OSError, json.JSONDecodeError, ValueError, AttributeError, TypeError) as exc:
+        except (OSError, json.JSONDecodeError, ValueError, AttributeError, TypeError, KeyError) as exc:
             self._profile = {}
             self._append_log(f"PROFILE LOAD ERROR: {exc}")
+
+    def _reset_history(self) -> None:
+        self._undo_stack.clear()
+        self._redo_stack.clear()
+        self._edit_transaction_depth = 0
+        self._edit_transaction_pushed = False
+        self.undoStateChanged.emit()
 
     def _refresh_profile_files(self) -> None:
         PROFILE_DIR.mkdir(parents=True, exist_ok=True)
@@ -432,6 +689,7 @@ class WayTouchBackend(QObject):
         profiles.sort(key=lambda path: path.name.lower())
         self._profile_files = [{"name": p.name, "path": str(p)} for p in profiles]
         self.profileFilesChanged.emit()
+        self.profilesChanged.emit()
 
     def _resolve_profile_path(self, value: str) -> Path:
         path = Path(value).expanduser()
@@ -454,7 +712,7 @@ class WayTouchBackend(QObject):
                 raise ValueError("Profile root must be a JSON object.")
             self._ensure_profile_defaults(data)
             data.setdefault("layout_revision", 0)
-        except (OSError, json.JSONDecodeError, ValueError, AttributeError, TypeError) as exc:
+        except (OSError, json.JSONDecodeError, ValueError, AttributeError, TypeError, KeyError) as exc:
             self._set_status(self.tr("Profile load failed: {}").format(exc))
             self._append_log(f"PROFILE LOAD ERROR: {exc}")
             return False
@@ -465,11 +723,89 @@ class WayTouchBackend(QObject):
         self._profile = data
         self._set_dirty(False)
         self._layout_dirty = False
+        self._reset_history()
         self.profileChanged.emit()
+        self.schemesChanged.emit()
         self._refresh_profile_files()
+        self._queue_overlay_publish(False)
         self._set_status(self.tr("Loaded {}. Validate before starting control.").format(path.name))
         self._append_log(f"Loaded profile: {path}")
         return True
+
+    # ------------------------------------------------------------------
+    # Editing helpers: undo history, transactions, Qt-free model sync
+    # ------------------------------------------------------------------
+
+    def _push_undo(self) -> None:
+        if not self._profile:
+            return
+        if self._edit_transaction_depth > 0:
+            if self._edit_transaction_pushed:
+                return
+            self._edit_transaction_pushed = True
+        self._undo_stack.append(copy.deepcopy(self._profile))
+        if len(self._undo_stack) > 100:
+            del self._undo_stack[0]
+        self._redo_stack.clear()
+        self.undoStateChanged.emit()
+
+    def _editing_blocked(self) -> bool:
+        if self._controller is not None or self._preflight_running:
+            self._set_status(self.tr("Stop the controller before editing the profile."))
+            return True
+        return False
+
+    def _after_control_edit(self, *, layout: bool = False) -> None:
+        wtm.sync_profile(self._profile)
+        if layout:
+            self._layout_dirty = True
+        self._set_dirty(True)
+        self.profileChanged.emit()
+        self.schemesChanged.emit()
+
+    @Slot()
+    def beginEdit(self) -> None:
+        """Group a continuous interaction (for example a drag) into one undo step."""
+        self._edit_transaction_depth += 1
+
+    @Slot()
+    def commitEdit(self) -> None:
+        if self._edit_transaction_depth > 0:
+            self._edit_transaction_depth -= 1
+        if self._edit_transaction_depth == 0:
+            self._edit_transaction_pushed = False
+
+    @Slot(result=bool)
+    def undo(self) -> bool:
+        if self._editing_blocked() or not self._undo_stack:
+            return False
+        self._redo_stack.append(copy.deepcopy(self._profile))
+        self._profile = self._undo_stack.pop()
+        self._layout_dirty = True
+        self._set_dirty(True)
+        self.profileChanged.emit()
+        self.schemesChanged.emit()
+        self.undoStateChanged.emit()
+        self._set_status(self.tr("Undo applied."))
+        return True
+
+    @Slot(result=bool)
+    def redo(self) -> bool:
+        if self._editing_blocked() or not self._redo_stack:
+            return False
+        self._undo_stack.append(copy.deepcopy(self._profile))
+        self._profile = self._redo_stack.pop()
+        self._layout_dirty = True
+        self._set_dirty(True)
+        self.profileChanged.emit()
+        self.schemesChanged.emit()
+        self.undoStateChanged.emit()
+        self._set_status(self.tr("Redo applied."))
+        return True
+
+    def _tap_controls(self) -> list[dict[str, Any]]:
+        controls = self._profile.get("controls", [])
+        return [control for control in controls if isinstance(control, dict) and control.get("type") == "tap"]
 
     @Slot(str, result="QVariant")
     def value(self, path: str) -> Any:
@@ -477,172 +813,86 @@ class WayTouchBackend(QObject):
 
     @Slot(str, "QVariant")
     def setValue(self, path: str, value: Any) -> None:
-        if self._controller is not None or self._preflight_running:
-            self._set_status(self.tr("Stop the controller before editing profile values."))
+        if self._editing_blocked():
             return
         try:
+            self._push_undo()
             _set_nested(self._profile, path, value)
+            if path.startswith(("mouse.", "game_controls.", "controls.", "schemes.")):
+                wtm.sync_profile(self._profile)
             if path.startswith("movement."):
                 self._layout_dirty = True
             self._set_dirty(True)
+            if path.startswith(("mouse.", "game_controls.")):
+                self.schemesChanged.emit()
             self.profileChanged.emit()
+            if path.startswith("game_controls.") or path in (
+                "mouse.look.enabled", "mouse.look.hold_button", "mouse.look.activation_mode"
+            ):
+                self._queue_overlay_publish()
         except (KeyError, IndexError, TypeError, ValueError) as exc:
             self._set_status(self.tr("Setting update failed ({}): {}").format(path, exc))
 
     @Slot(int, str, "QVariant")
     def updateAction(self, index: int, key: str, value: Any) -> None:
-        if self._controller is not None or self._preflight_running:
-            self._set_status(self.tr("Stop the controller before editing action bindings."))
+        """Legacy action API kept for scripts/tests; edits the tap control model."""
+        if self._editing_blocked():
             return
-        buttons = self._profile.get("buttons", [])
-        if not isinstance(buttons, list) or not (0 <= index < len(buttons)):
+        taps = self._tap_controls()
+        if not (0 <= index < len(taps)):
             return
-        if key not in {"name", "source", "code", "position"}:
-            return
-        reserved_keys = {1, 29, 56, 59, 60, 61, 97, 100}
-        movement = self._profile.get("movement", {}).get("keys", {})
-        movement_codes = {
-            int(movement.get(direction, -1))
-            for direction in ("up", "left", "down", "right")
-        }
-        if key == "name":
-            name = str(value).strip()
-            if not name or len(name) > 40 or any(
-                i != index and str(button.get("name", "")).strip() == name
-                for i, button in enumerate(buttons)
-            ):
-                self._set_status(self.tr("Action names must be non-empty, unique and at most 40 characters."))
+        control = taps[index]
+        control_id = str(control.get("id", ""))
+        if key == "position":
+            if not self.updateControl(control_id, {"position": value}):
                 self.profileChanged.emit()
-                return
-            buttons[index]["name"] = name
-        elif key == "code":
+            return
+        if key == "name":
+            self.updateControl(control_id, {"id": value})
+            return
+        if key == "code":
             try:
                 code = int(value)
             except (TypeError, ValueError, OverflowError):
                 self._set_status(self.tr("Input code must be an integer."))
                 return
-            source = buttons[index].get("source")
-            valid_range = 272 <= code <= 287 if source == "mouse" else 0 <= code <= 767
-            duplicate = any(
-                i != index and button.get("source") == source
-                and int(button.get("code", -1)) == code
-                for i, button in enumerate(buttons)
-            )
-            reserved = source == "key" and (code in reserved_keys or code in movement_codes)
-            if not valid_range or duplicate or reserved:
-                reason = (
-                    self.tr("F1/F2/F3, Ctrl/Alt/Esc and movement keys are reserved.")
-                    if reserved else self.tr("This input code is invalid or already assigned.")
-                )
-                self._set_status(reason)
-                self.profileChanged.emit()
-                return
-            buttons[index]["code"] = code
-        elif key == "source":
+            binding = control.get("binding") if isinstance(control.get("binding"), dict) else {}
+            self.updateControl(control_id, {"binding": {"source": binding.get("source", "key"), "code": code}})
+            return
+        if key == "source":
             if value not in {"key", "mouse"}:
                 self._set_status(self.tr("Input source must be key or mouse."))
                 return
-            used = {
-                int(button.get("code", -1))
-                for i, button in enumerate(buttons)
-                if i != index and button.get("source") == value
-            }
-            movement = self._profile.get("movement", {}).get("keys", {})
-            movement_codes = {
-                int(movement.get(direction, -1))
-                for direction in ("up", "left", "down", "right")
-            }
-            if value == "mouse":
-                candidates = tuple(range(272, 288))
-            else:
-                preferred = (33, 18, 16, 19, 34, 57, 42, 15, 46, 47, 45, 44, 2, 3, 4, 5)
-                candidates = preferred + tuple(
-                    code for code in range(1, 768)
-                    if code not in preferred and code not in range(272, 288)
-                )
-            current_code = int(buttons[index].get("code", -1))
-            allowed = set(range(272, 288)) if value == "mouse" else (set(range(1, 768)) - set(range(272, 288)))
-            if current_code not in allowed or current_code in used or (
-                value == "key" and (current_code in movement_codes or current_code in reserved_keys)
-            ):
-                replacement = next(
-                    (
-                        code for code in candidates
-                        if code not in used and (
-                            value == "mouse" or (code not in movement_codes and code not in reserved_keys)
-                        )
-                    ),
-                    None,
-                )
-                if replacement is None:
-                    self._set_status(self.tr("No unused {} trigger is available.").format(self.tr(value) if value in ("key", "mouse") else value))
-                    return
-                buttons[index]["code"] = replacement
-            buttons[index]["source"] = value
-        elif key == "position":
-            if (
-                not isinstance(value, (list, tuple)) or len(value) != 2
-                or any(not isinstance(part, (int, float)) or not math.isfinite(float(part))
-                       or not 0.0 <= float(part) <= 1.0 for part in value)
-            ):
-                self._set_status(self.tr("Action positions must be two finite normalized coordinates."))
+            probe = wtm.next_trigger(
+                self._profile.get("controls", []),
+                prefer_mouse=(value == "mouse"),
+                exclude_id=control_id,
+            )
+            if probe is None or probe.get("source") != value:
+                self._set_status(self.tr("No unused {} trigger is available.").format(self.tr(value)))
                 return
-            buttons[index][key] = [float(value[0]), float(value[1])]
-        if key in {"name", "source", "code", "position"}:
-            self._layout_dirty = True
-        self._set_dirty(True)
-        self.profileChanged.emit()
+            self.updateControl(control_id, {"binding": probe})
+            return
 
     @Slot()
     def addAction(self) -> None:
-        if self._controller is not None or self._preflight_running:
-            self._set_status(self.tr("Stop the controller before adding action bindings."))
+        """Legacy API: append a tap control (mouse button first, then keyboard)."""
+        if self._editing_blocked():
             return
-        buttons = self._profile.setdefault("buttons", [])
-        mouse_codes = {
-            int(button.get("code", -1))
-            for button in buttons
-            if button.get("source") == "mouse"
-        }
-        if (code := next((item for item in range(272, 288) if item not in mouse_codes), None)) is not None:
-            source = "mouse"
-        else:
-            key_codes = {
-                int(button.get("code", -1))
-                for button in buttons
-                if button.get("source") == "key"
-            }
-            movement = self._profile.get("movement", {}).get("keys", {})
-            reserved = {int(movement.get(direction, -1)) for direction in ("up", "left", "down", "right")}
-            reserved_keys = {1, 29, 56, 59, 60, 61, 97, 100}
-            preferred = (33, 18, 16, 19, 34, 57, 42, 15, 46, 47, 45, 44, 2, 3, 4, 5)
-            candidates = preferred + tuple(
-                item for item in range(1, 768)
-                if item not in preferred and item not in range(272, 288)
-            )
-            code = next((item for item in candidates if item not in key_codes and item not in reserved and item not in reserved_keys), None)
-            source = "key"
-        if code is None:
-            self._set_status(self.tr("No unused keyboard or mouse trigger is available."))
-            return
-        used_names = {str(button.get("name", "")) for button in buttons}
-        suffix = 1
-        while f"action_{suffix}" in used_names:
-            suffix += 1
-        buttons.append({
-            "name": f"action_{suffix}",
-            "source": source,
-            "code": code,
-            "position": [0.5, 0.5],
-        })
-        self._layout_dirty = True
-        self._set_dirty(True)
-        self.profileChanged.emit()
+        controls = self._profile.setdefault("controls", [])
+        taken = {str(control.get("id")) for control in controls if isinstance(control, dict)}
+        control_id = wtm.unique_id("action", taken)
+        new_control = wtm.make_control("tap", control_id, [0.5, 0.5], self._profile)
+        trigger = wtm.next_trigger(controls, prefer_mouse=True)
+        if trigger:
+            new_control["binding"] = trigger
+        self._push_undo()
+        controls.append(new_control)
+        self._after_control_edit(layout=True)
 
     @Slot(int, result=bool)
     def setMovementPreset(self, preset_index: int) -> bool:
-        if self._controller is not None or self._preflight_running:
-            self._set_status(self.tr("Stop the controller before changing movement keys."))
+        if self._editing_blocked():
             return False
         presets = (
             {"up": 17, "left": 30, "down": 31, "right": 32},
@@ -653,17 +903,22 @@ class WayTouchBackend(QObject):
             return False
         selected = presets[preset_index]
         selected_codes = set(selected.values())
-        action_codes = {
-            int(item["code"])
-            for item in self._profile.get("buttons", [])
-            if item.get("source") == "key"
+        controls = self._profile.get("controls", [])
+        dpad = next((c for c in controls if isinstance(c, dict) and c.get("type") == "dpad"), None)
+        others = {
+            code for source, code in wtm.all_triggers(controls, exclude_id=(dpad or {}).get("id"))
+            if source == "key"
         }
-        if selected_codes & action_codes:
+        if selected_codes & others:
             self._set_status(self.tr("Movement preset conflicts with an action key. Rebind that action first."))
             return False
+        self._push_undo()
+        if dpad is not None:
+            dpad.setdefault("config", {})["keys"] = dict(selected)
         self._profile.setdefault("movement", {})["keys"] = dict(selected)
-        self._set_dirty(True)
+        wtm.sync_profile(self._profile)
         self._layout_dirty = True
+        self._set_dirty(True)
         self.profileChanged.emit()
         self._set_status(self.tr("{} movement preset selected.").format(self.tr(("WASD", "Arrow keys", "Numpad")[preset_index])))
         return True
@@ -691,7 +946,9 @@ class WayTouchBackend(QObject):
         if selected is None:
             self._set_status(self.tr("Unknown camera response preset."))
             return False
+        self._push_undo()
         self._profile.setdefault("mouse", {}).setdefault("look", {}).update(selected)
+        wtm.sync_profile(self._profile)
         self._set_dirty(True)
         self.profileChanged.emit()
         self._set_status(
@@ -705,6 +962,7 @@ class WayTouchBackend(QObject):
         if self._controller is not None or self._preflight_running:
             self._set_status(self.tr("Stop the controller before changing mouse presets."))
             return False
+        self._push_undo()
         mouse = self._profile.setdefault("mouse", {})
         look = mouse.setdefault("look", {})
         if preset == "mobile_shooter":
@@ -732,21 +990,18 @@ class WayTouchBackend(QObject):
         else:
             self._set_status(self.tr("Unknown mouse preset."))
             return False
+        wtm.sync_profile(self._profile)
         self._set_dirty(True)
         self.profileChanged.emit()
         return True
 
     @Slot(int)
     def removeAction(self, index: int) -> None:
-        if self._controller is not None or self._preflight_running:
-            self._set_status(self.tr("Stop the controller before removing action bindings."))
+        if self._editing_blocked():
             return
-        buttons = self._profile.get("buttons", [])
-        if isinstance(buttons, list) and 0 <= index < len(buttons):
-            buttons.pop(index)
-            self._layout_dirty = True
-            self._set_dirty(True)
-            self.profileChanged.emit()
+        taps = self._tap_controls()
+        if 0 <= index < len(taps):
+            self.deleteControl(str(taps[index].get("id", "")))
 
     @Slot(str, str)
     def setDeviceList(self, role: str, text: str) -> None:
@@ -872,36 +1127,16 @@ class WayTouchBackend(QObject):
     def _merge_android_layout(self, envelope: dict[str, Any], target: Path) -> bool:
         try:
             layout = envelope["layout"]
-            movement = layout["movement"]
-            buttons = layout["buttons"]
-            local_buttons = self._profile.get("buttons", [])
-            local_by_name = {item["name"]: item for item in local_buttons}
-            next_buttons = []
-            for item in buttons:
-                previous = local_by_name.get(item["name"])
-                source = item.get("source", previous.get("source") if previous else None)
-                code = item.get("code", previous.get("code") if previous else None)
-                if source not in {"key", "mouse"} or not isinstance(code, int):
-                    return False
-                next_buttons.append({
-                    "name": item["name"],
-                    "source": source,
-                    "code": code,
-                    "position": list(item["position"]),
-                })
-            self._profile["movement"]["center"] = list(movement["center"])
-            self._profile["movement"]["radius"] = float(movement["radius"])
-            if isinstance(movement.get("keys"), dict):
-                for direction in ("up", "left", "down", "right"):
-                    self._profile["movement"]["keys"][direction] = int(movement["keys"][direction])
-            self._profile["buttons"] = next_buttons
+            wtm.apply_android_layout(self._profile, layout)
             self._profile["layout_revision"] = int(envelope["revision"])
             self._write_profile_snapshot(target)
             self._layout_dirty = False
             self._set_dirty(False)
             self.profileChanged.emit()
+            self.schemesChanged.emit()
+            self._queue_overlay_publish()
             return True
-        except (KeyError, TypeError, ValueError, OSError):
+        except (KeyError, TypeError, ValueError, OSError, wtm.ModelError):
             return False
 
     def _save_to(self, target: Path) -> bool:
@@ -913,6 +1148,11 @@ class WayTouchBackend(QObject):
             self._set_status(self.tr("Profile directory does not exist: {}").format(target.parent))
             return False
 
+        try:
+            wtm.sync_profile(self._profile)
+        except (ValueError, TypeError, AttributeError, KeyError) as exc:
+            self._set_status(self.tr("Save blocked: {}").format(exc))
+            return False
         layout_was_dirty = self._layout_dirty
         android_envelope = self._read_android_layout_envelope() if layout_was_dirty else None
         android_revision = int(android_envelope["revision"]) if android_envelope is not None else None
@@ -1010,6 +1250,7 @@ class WayTouchBackend(QObject):
                 )
             else:
                 self._set_status(self.tr("Saved {}.").format(target.name))
+            self._queue_overlay_publish()
             return True
         except (OSError, TypeError, ValueError, subprocess.TimeoutExpired) as exc:
             self._append_log(f"PROFILE SAVE ERROR: {exc}")
@@ -1169,7 +1410,13 @@ class WayTouchBackend(QObject):
             self.cameraLockedChanged.emit()
 
     def _process_error(self, process: QProcess, label: str, error: QProcess.ProcessError) -> None:
-        self._append_log(f"{label.upper()} PROCESS ERROR ({error.name}): {process.errorString()}")
+        try:
+            detail = process.errorString()
+        except RuntimeError:
+            # The QProcess wrapper can already be released when a queued
+            # errorOccurred signal is delivered after deleteLater().
+            detail = "process already released"
+        self._append_log(f"{label.upper()} PROCESS ERROR ({error.name}): {detail}")
 
     def _set_controller_state(self, value: str) -> None:
         if self._controller_state != value:
@@ -1241,6 +1488,7 @@ class WayTouchBackend(QObject):
         self._set_controller_state("Starting")
         self._append_log(f"$ {HOST} control {self._profile_path}")
         process.start()
+        self._queue_overlay_publish()
         if not process.waitForStarted(1500):
             self._append_log("Controller failed to start: " + process.errorString())
             self._controller = None
@@ -1256,14 +1504,17 @@ class WayTouchBackend(QObject):
             self._append_log(f"Controller exited: code={code}, status={status.name}. Input handles released.")
             process.deleteLater()
         self._controller = None
+        self._queue_overlay_publish(False)
         if not self._dirty:
             try:
                 latest = json.loads(self._profile_path.read_text(encoding="utf-8"))
                 if isinstance(latest, dict) and latest != self._profile:
                     latest.setdefault("layout_revision", 0)
+                    self._ensure_profile_defaults(latest)
                     self._profile = latest
                     self._layout_dirty = False
                     self.profileChanged.emit()
+                    self.schemesChanged.emit()
                     self._append_log(
                         f"Reloaded synchronized layout revision {latest.get('layout_revision', 0)} from disk."
                     )
@@ -1273,6 +1524,9 @@ class WayTouchBackend(QObject):
         self._controller_line_buffer = ""
         self._set_controller_state("Stopped")
         self._set_status(self.tr("Controller stopped; physical input devices released."))
+        if self._pending_profile_switch is not None and not self._quit_after_stop:
+            self._finish_pending_profile_switch()
+            return
         if self._quit_after_stop:
             self._quit_after_stop = False
             self.quitRequested.emit()
@@ -1636,12 +1890,1364 @@ class WayTouchBackend(QObject):
         QProcess.startDetached("xdg-open", [str(ROOT)])
 
     @Slot()
+    def shutdown(self) -> None:
+        """Stop background helpers and release child processes on application exit."""
+        self._status_timer.stop()
+        self._detection_timer.stop()
+        if self._screen_preview_timer is not None:
+            self._screen_preview_timer.stop()
+        self._screen_preview_enabled = False
+        for process in (self._screen_preview_process, self._detection_process):
+            if process is not None:
+                try:
+                    if process.state() != QProcess.NotRunning:
+                        process.kill()
+                        process.waitForFinished(500)
+                except RuntimeError:
+                    pass
+        self._screen_preview_process = None
+        self._detection_process = None
+
+    @Slot()
     def stopForQuit(self) -> None:
         if self._controller is not None or self._preflight_running:
             self.stopControl(True)
         else:
+            self.shutdown()
             self.quitRequested.emit()
 
+
+    # ------------------------------------------------------------------
+    # Game detection and automatic profile selection
+    # ------------------------------------------------------------------
+
+    @Slot(str, result=bool)
+    def setProfilePackage(self, package: str) -> bool:
+        """Associate the active profile with an Android package name."""
+        if self._editing_blocked():
+            return False
+        package = str(package).strip()
+        if not wtm.valid_package_name(package):
+            self._set_status(self.tr("Package names look like com.example.game."))
+            return False
+        if self._profile.get("game_package") == package:
+            return True
+        self._push_undo()
+        self._profile["game_package"] = package
+        self._set_dirty(True)
+        self.profileChanged.emit()
+        return True
+
+    def _run_dumpsys(self, timeout: float = 1.8) -> str:
+        for args in (
+            ["adb", "shell", "dumpsys", "activity", "activities"],
+            ["adb", "shell", "dumpsys", "window", "windows"],
+        ):
+            try:
+                result = _run_capture(args, timeout=timeout)
+            except (OSError, subprocess.TimeoutExpired):
+                continue
+            if result.returncode == 0 and result.stdout.strip():
+                return result.stdout
+        return ""
+
+    @Slot(result=str)
+    def detectForegroundPackage(self) -> str:
+        """Query ADB for the real foreground Android package and report it."""
+        package = wtm.parse_foreground_package(self._run_dumpsys())
+        self._set_status(
+            self.tr("Foreground Android package: {}").format(package)
+            if package else self.tr("No foreground Android game package was detected.")
+        )
+        self._append_log(f"GAME_DETECT package={package or 'none'}")
+        return package
+
+    @Slot(bool, result=bool)
+    def setAutoProfileDetection(self, value: bool) -> bool:
+        value = bool(value)
+        if not self.setUiSetting("auto_profile_detection", value):
+            return False
+        if value:
+            self._detection_timer.start()
+            QTimer.singleShot(0, self._poll_foreground_package)
+            self._set_status(self.tr("Auto profile selection by game package enabled."))
+        else:
+            self._detection_timer.stop()
+            self._set_status(self.tr("Auto profile selection disabled."))
+        return True
+
+    def _poll_foreground_package(self) -> None:
+        if not bool(self._ui_settings.get("auto_profile_detection", False)):
+            return
+        if self._editor_open:
+            return
+        if self._detection_process is not None and self._detection_process.state() != QProcess.NotRunning:
+            return
+        process = QProcess(self)
+        self._configure_process(process, "game detection", stream_output=False)
+        process.setProgram("adb")
+        process.setArguments(["shell", "dumpsys", "activity", "activities"])
+        process.finished.connect(self._detection_finished)
+        process.errorOccurred.connect(lambda _error, p=process: self._detection_error(p))
+        self._detection_process = process
+        process.start()
+        QTimer.singleShot(2500, lambda p=process: self._detection_watchdog(p))
+
+    def _detection_watchdog(self, process: QProcess) -> None:
+        if self._detection_process is process and process.state() != QProcess.NotRunning:
+            process.kill()
+
+    def _detection_error(self, process: QProcess) -> None:
+        if self._detection_process is process:
+            self._detection_process = None
+        self._release_process(process)
+
+    def _detection_finished(self, code: int, _status: QProcess.ExitStatus) -> None:
+        process = self._detection_process
+        output = ""
+        if process is not None:
+            output = bytes(process.readAllStandardOutput()).decode("utf-8", errors="replace")
+            process.deleteLater()
+        self._detection_process = None
+        if code != 0:
+            return
+        package = wtm.parse_foreground_package(output)
+        if package:
+            self._handle_detected_package(package)
+
+    def _profile_path_for_package(self, package: str) -> Path | None:
+        if not package or not PROFILE_DIR.is_dir():
+            return None
+        for path in sorted(PROFILE_DIR.glob("*.json")):
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError, ValueError):
+                continue
+            if isinstance(data, dict) and str(data.get("game_package", "") or "") == package:
+                return path
+        return None
+
+    def _handle_detected_package(self, package: str) -> bool:
+        """Switch profiles for a detected package only after inputs are safe.
+
+        Failure-safe: an unknown package, an unsaved edit or a failed load
+        keeps the current profile and never interrupts the running controller
+        without first releasing its captured input.
+        """
+        if not package:
+            return False
+        if package == self._last_detected_package:
+            return False
+        self._last_detected_package = package
+        if isinstance(self._profile, dict) and self._profile.get("game_package") == package:
+            return False
+        target = self._profile_path_for_package(package)
+        self._append_log(
+            f"GAME_DETECTED package={package} profile={target.name if target else 'none'}"
+        )
+        if target is None:
+            return False
+        if target.resolve() == self._profile_path.resolve():
+            return False
+        if self._dirty:
+            self._set_status(
+                self.tr("Game {} detected, but unsaved profile edits exist. Save or discard them to switch.").format(package)
+            )
+            return False
+        running = self._preflight_running or (
+            self._controller is not None and self._controller.state() != QProcess.NotRunning
+        )
+        if running:
+            # Release every captured input first; the switch happens in
+            # _controller_finished once the controller has fully exited.
+            self._pending_profile_switch = target
+            self._resume_after_profile_switch = self._controller is not None
+            self._set_status(
+                self.tr("Game changed to {}; releasing input before switching profile…").format(package)
+            )
+            self.stopControl(False)
+            return True
+        if self.loadProfile(str(target)):
+            self._set_status(self.tr("Profile switched to {} for {}.").format(target.name, package))
+            return True
+        return False
+
+    def _finish_pending_profile_switch(self) -> None:
+        target = self._pending_profile_switch
+        resume = self._resume_after_profile_switch
+        self._pending_profile_switch = None
+        self._resume_after_profile_switch = False
+        if target is None:
+            return
+        if self.loadProfile(str(target)):
+            self._append_log(f"PROFILE_AUTO_SWITCH path={target} resume={resume}")
+            if resume:
+                self._set_status(
+                    self.tr("Profile switched after input release; restarting controller…")
+                )
+                QTimer.singleShot(0, self.startControl)
+        else:
+            self._append_log(f"PROFILE_AUTO_SWITCH_FAILED path={target}; previous profile kept")
+
+    # ------------------------------------------------------------------
+    # Control model API (schema v2)
+    # ------------------------------------------------------------------
+
+    def _movement_codes(self) -> set[int]:
+        controls = self._profile.get("controls", []) if isinstance(self._profile, dict) else []
+        dpad = next((c for c in controls if isinstance(c, dict) and c.get("type") == "dpad"), None)
+        if dpad is None:
+            return set()
+        keys = (dpad.get("config") or {}).get("keys") or {}
+        return {int(v) for v in keys.values() if isinstance(v, int)} if isinstance(keys, dict) else set()
+
+    @Slot(str, float, float, result=str)
+    def addControl(self, kind: str, x: float, y: float) -> str:
+        if self._editing_blocked():
+            return ""
+        kind = str(kind)
+        if kind not in wtm.IMPLEMENTED_TYPES:
+            self._set_status(self.tr("Control type '{}' is not available in this release.").format(kind))
+            return ""
+        controls = self._profile.setdefault("controls", [])
+        if len(controls) >= wtm.MAX_CONTROLS:
+            self._set_status(self.tr("A profile can define at most {} controls.").format(wtm.MAX_CONTROLS))
+            return ""
+        if kind == "aim" and any(isinstance(c, dict) and c.get("type") == "aim" for c in controls):
+            self._set_status(self.tr("A profile can define at most one Aim / Camera control."))
+            return ""
+        taken = {str(c.get("id")) for c in controls if isinstance(c, dict)}
+        base = {
+            "tap": "tap", "repeat_tap": "repeat", "dpad": "dpad", "aim": "camera",
+            "swipe": "swipe", "zoom": "zoom", "macro": "macro", "multi_action": "macro",
+        }.get(kind, kind)
+        control_id = wtm.unique_id(base, taken)
+        try:
+            control = wtm.make_control(kind, control_id, [float(x), float(y)], self._profile)
+            if kind not in ("dpad", "aim", "zoom") and not control.get("binding"):
+                trigger = wtm.next_trigger(controls, movement_codes=self._movement_codes())
+                if trigger is None:
+                    raise wtm.ModelError(self.tr("No unused keyboard or mouse trigger is available."))
+                control["binding"] = trigger
+            wtm.validate_control(control, controls)
+        except wtm.ModelError as exc:
+            self._set_status(str(exc))
+            return ""
+        self._push_undo()
+        controls.append(control)
+        self._after_control_edit(layout=kind in ("tap", "dpad"))
+        return control_id
+
+    def _apply_aim_patch(self, old: dict[str, Any], new: dict[str, Any], patch: dict[str, Any]) -> None:
+        look = self._profile.setdefault("mouse", {}).setdefault("look", {})
+        if "binding" in patch:
+            binding = patch["binding"] if isinstance(patch["binding"], dict) else {}
+            source, code = binding.get("source"), binding.get("code")
+            if source != "mouse" or not wtm.valid_trigger("mouse", code):
+                raise wtm.ModelError(self.tr("The Aim control must use a mouse button binding."))
+            look["hold_button"] = int(code)
+        if "activation" in patch and new.get("activation") not in ("hold", "toggle"):
+            raise wtm.ModelError(self.tr("Aim activation must be hold or toggle."))
+        if "activation" in patch:
+            look["activation_mode"] = new["activation"]
+        if "position" in patch or "size" in patch:
+            bounds = look.get("touch_bounds")
+            if not (isinstance(bounds, (list, tuple)) and len(bounds) == 4 and all(wtm.is_number(v) for v in bounds)):
+                bounds = [0.52, 0.06, 0.98, 0.94]
+            left, top, right, bottom = (float(v) for v in bounds)
+            span_x = max(1e-6, right - left)
+            span_y = max(1e-6, bottom - top)
+            anchor = look.get("touch_anchor")
+            if not wtm.valid_normalized(anchor):
+                anchor = [(left + right) / 2, (top + bottom) / 2]
+            rel_x = (float(anchor[0]) - left) / span_x
+            rel_y = (float(anchor[1]) - top) / span_y
+            width = max(0.02, min(1.0, float(new["size"][0])))
+            height = max(0.02, min(1.0, float(new["size"][1])))
+            cx = float(new["position"][0])
+            cy = float(new["position"][1])
+            left2, right2 = cx - width / 2, cx + width / 2
+            top2, bottom2 = cy - height / 2, cy + height / 2
+            if left2 < 0:
+                right2 -= left2
+                left2 = 0.0
+            if right2 > 1:
+                left2 -= right2 - 1.0
+                right2 = 1.0
+            if top2 < 0:
+                bottom2 -= top2
+                top2 = 0.0
+            if bottom2 > 1:
+                top2 -= bottom2 - 1.0
+                bottom2 = 1.0
+            left2, top2 = max(0.0, left2), max(0.0, top2)
+            right2, bottom2 = min(1.0, right2), min(1.0, bottom2)
+            look["touch_bounds"] = [left2, top2, right2, bottom2]
+            look["touch_anchor"] = [
+                max(0.0, min(1.0, left2 + rel_x * (right2 - left2))),
+                max(0.0, min(1.0, top2 + rel_y * (bottom2 - top2))),
+            ]
+        _ = old
+
+    @Slot(str, "QVariant", result=bool)
+    def updateControl(self, control_id: str, patch: Any) -> bool:
+        if self._editing_blocked():
+            return False
+        if not isinstance(patch, dict):
+            return False
+        controls = self._profile.get("controls", [])
+        index = next(
+            (i for i, control in enumerate(controls)
+             if isinstance(control, dict) and control.get("id") == control_id),
+            None,
+        )
+        if index is None:
+            self._set_status(self.tr("The selected control no longer exists."))
+            return False
+        old = controls[index]
+        kind = old.get("type")
+        candidate = copy.deepcopy(old)
+        others = [c for i, c in enumerate(controls) if i != index and isinstance(c, dict)]
+        try:
+            for key, value in patch.items():
+                if key == "id":
+                    new_id = str(value).strip()
+                    if not new_id or len(new_id) > wtm.MAX_ID_LENGTH:
+                        raise wtm.ModelError(self.tr("Action names must be non-empty, unique and at most 40 characters."))
+                    if any(c.get("id") == new_id for c in others):
+                        raise wtm.ModelError(self.tr("Action names must be non-empty, unique and at most 40 characters."))
+                    candidate["id"] = new_id
+                elif key == "label":
+                    candidate["label"] = str(value).strip()[:60]
+                elif key == "position":
+                    if not wtm.valid_normalized(value):
+                        raise wtm.ModelError(self.tr("Action positions must be two finite normalized coordinates."))
+                    candidate["position"] = [float(value[0]), float(value[1])]
+                elif key == "size":
+                    if not (
+                        isinstance(value, (list, tuple)) and len(value) == 2
+                        and all(wtm.is_number(part) and 0.0 < float(part) <= 1.0 for part in value)
+                    ):
+                        raise wtm.ModelError(self.tr("Control size must be two values in (0, 1]."))
+                    candidate["size"] = [float(value[0]), float(value[1])]
+                elif key == "opacity":
+                    if not wtm.is_number(value) or not 0.0 <= float(value) <= 1.0:
+                        raise wtm.ModelError(self.tr("Opacity must be between 0 and 1."))
+                    candidate["opacity"] = float(value)
+                elif key in ("visible", "enabled"):
+                    candidate[key] = bool(value)
+                elif key == "activation":
+                    if value not in ("hold", "toggle", "pulse"):
+                        raise wtm.ModelError(self.tr("Activation must be hold, toggle or pulse."))
+                    candidate["activation"] = value
+                elif key == "binding":
+                    if kind == "aim":
+                        continue
+                    binding = value if isinstance(value, dict) else {}
+                    source, code = binding.get("source"), binding.get("code")
+                    if source in (None, "", "none") and code in (None, ""):
+                        if kind in ("tap", "repeat_tap", "swipe", "macro", "multi_action"):
+                            raise wtm.ModelError(self.tr("This control type needs a keyboard or mouse binding."))
+                        candidate["binding"] = {}
+                    else:
+                        if not wtm.valid_trigger(source, code):
+                            raise wtm.ModelError(self.tr("This input code is invalid or reserved."))
+                        for existing_source, existing_code in wtm.all_triggers(others):
+                            if (existing_source, existing_code) == (source, code):
+                                raise wtm.ModelError(self.tr("This input code is invalid or already assigned."))
+                        if source == "key" and code in self._movement_codes() and kind != "dpad":
+                            raise wtm.ModelError(self.tr("This key is assigned to the D-Pad."))
+                        candidate["binding"] = {"source": source, "code": int(code)}
+                elif key == "config":
+                    if not isinstance(value, dict):
+                        raise wtm.ModelError(self.tr("Control configuration must be an object."))
+                    config = candidate.get("config")
+                    if not isinstance(config, dict):
+                        config = {}
+                        candidate["config"] = config
+                    for config_key, config_value in value.items():
+                        if config_value is None:
+                            config.pop(config_key, None)
+                        else:
+                            config[config_key] = copy.deepcopy(config_value)
+                elif key == "type":
+                    continue
+                else:
+                    raise wtm.ModelError(self.tr("Unknown control field: {}").format(key))
+            if kind == "aim":
+                self._apply_aim_patch(old, candidate, patch)
+                wtm.sync_aim_control(self._profile)
+                # Re-read the aim control after mirroring mouse.look back to it.
+                candidate["position"] = list(candidate["position"])
+            else:
+                wtm.validate_control(candidate, others)
+        except wtm.ModelError as exc:
+            self._set_status(str(exc))
+            self.profileChanged.emit()
+            return False
+        self._push_undo()
+        controls[index] = candidate
+        layout = kind in ("tap", "dpad") or (kind == "aim" and bool({"position", "size", "binding", "activation"} & patch.keys()))
+        self._after_control_edit(layout=layout)
+        return True
+
+    @Slot(str, result=bool)
+    def deleteControl(self, control_id: str) -> bool:
+        if self._editing_blocked():
+            return False
+        controls = self._profile.get("controls", [])
+        index = next(
+            (i for i, control in enumerate(controls)
+             if isinstance(control, dict) and control.get("id") == control_id),
+            None,
+        )
+        if index is None:
+            return False
+        kind = controls[index].get("type")
+        self._push_undo()
+        if kind == "aim":
+            # Removing the camera control disables mouse look; the control
+            # returns as soon as look is re-enabled in Mouse Settings.
+            self._profile.setdefault("mouse", {}).setdefault("look", {})["enabled"] = False
+        controls.pop(index)
+        self._after_control_edit(layout=True)
+        self._set_status(self.tr("Control '{}' removed.").format(control_id))
+        return True
+
+    @Slot(str, result=str)
+    def duplicateControl(self, control_id: str) -> str:
+        if self._editing_blocked():
+            return ""
+        controls = self._profile.get("controls", [])
+        index = next(
+            (i for i, control in enumerate(controls)
+             if isinstance(control, dict) and control.get("id") == control_id),
+            None,
+        )
+        if index is None:
+            return ""
+        source = controls[index]
+        kind = source.get("type")
+        if kind == "aim":
+            self._set_status(self.tr("A profile can define at most one Aim / Camera control."))
+            return ""
+        taken = {str(c.get("id")) for c in controls if isinstance(c, dict)}
+        new_id = wtm.unique_id(f"{control_id}_copy", taken)
+        clone = copy.deepcopy(source)
+        clone["id"] = new_id
+        if str(clone.get("label", "")).strip():
+            clone["label"] = (str(clone["label"]) + " copy")[:60]
+        position = clone.get("position", [0.5, 0.5])
+        clone["position"] = [min(1.0, float(position[0]) + 0.03), min(1.0, float(position[1]) + 0.03)]
+        if kind != "dpad":
+            trigger = wtm.next_trigger(controls, movement_codes=self._movement_codes())
+            if trigger is None:
+                self._set_status(self.tr("No unused keyboard or mouse trigger is available."))
+                return ""
+            clone["binding"] = trigger
+        try:
+            wtm.validate_control(clone, controls)
+        except wtm.ModelError as exc:
+            self._set_status(str(exc))
+            return ""
+        self._push_undo()
+        controls.append(clone)
+        self._after_control_edit(layout=True)
+        self._set_status(self.tr("Duplicated '{}' as '{}'.").format(control_id, new_id))
+        return new_id
+
+    # ------------------------------------------------------------------
+    # Control schemes (multiple layouts per game profile)
+    # ------------------------------------------------------------------
+
+    def _scheme(self, scheme_id: str) -> dict[str, Any] | None:
+        schemes = self._profile.get("schemes", []) if isinstance(self._profile, dict) else []
+        return next((s for s in schemes if isinstance(s, dict) and s.get("id") == scheme_id), None)
+
+    @Slot(str, result=bool)
+    def setActiveScheme(self, scheme_id: str) -> bool:
+        if self._editing_blocked():
+            return False
+        target = self._scheme(scheme_id)
+        if target is None:
+            return False
+        if self._profile.get("active_scheme") == scheme_id:
+            return True
+        self._push_undo()
+        self._profile["active_scheme"] = scheme_id
+        self._profile["controls"] = copy.deepcopy(target.get("controls", []))
+        self._after_control_edit(layout=True)
+        self._set_status(self.tr("Control scheme '{}' selected.").format(target.get("name", scheme_id)))
+        return True
+
+    @Slot(str, result=str)
+    def addScheme(self, name: str) -> str:
+        if self._editing_blocked():
+            return ""
+        name = str(name).strip()[:60] or self.tr("Scheme")
+        schemes = self._profile.setdefault("schemes", [])
+        taken = {str(s.get("id")) for s in schemes if isinstance(s, dict)}
+        base = wtm.slugify(name)
+        scheme_id, suffix = base, 2
+        while scheme_id in taken:
+            scheme_id = f"{base}-{suffix}"
+            suffix += 1
+        self._push_undo()
+        schemes.append({
+            "id": scheme_id,
+            "name": name,
+            "controls": copy.deepcopy(self._profile.get("controls", [])),
+        })
+        self._profile["active_scheme"] = scheme_id
+        self._after_control_edit(layout=False)
+        return scheme_id
+
+    @Slot(str, str, result=bool)
+    def renameScheme(self, scheme_id: str, name: str) -> bool:
+        if self._editing_blocked():
+            return False
+        target = self._scheme(scheme_id)
+        name = str(name).strip()[:60]
+        if target is None or not name:
+            return False
+        self._push_undo()
+        target["name"] = name
+        self._after_control_edit(layout=False)
+        return True
+
+    @Slot(str, result=bool)
+    def deleteScheme(self, scheme_id: str) -> bool:
+        if self._editing_blocked():
+            return False
+        schemes = self._profile.get("schemes", [])
+        if len(schemes) <= 1:
+            self._set_status(self.tr("A profile must keep at least one control scheme."))
+            return False
+        if self._profile.get("active_scheme") == scheme_id:
+            self._set_status(self.tr("Switch to another scheme before deleting the active one."))
+            return False
+        index = next((i for i, s in enumerate(schemes) if isinstance(s, dict) and s.get("id") == scheme_id), None)
+        if index is None:
+            return False
+        self._push_undo()
+        schemes.pop(index)
+        self._after_control_edit(layout=False)
+        return True
+
+    # ------------------------------------------------------------------
+    # Profile manager: create, rename, duplicate, delete, import/export, backup
+    # ------------------------------------------------------------------
+
+    def _profile_catalogue(self) -> list[dict[str, Any]]:
+        result: list[dict[str, Any]] = []
+        if not PROFILE_DIR.is_dir():
+            return result
+        active_resolved = self._profile_path.resolve()
+        for path in sorted(PROFILE_DIR.glob("*.json"), key=lambda item: item.name.lower()):
+            if not path.is_file():
+                continue
+            entry: dict[str, Any] = {
+                "file": path.name,
+                "path": str(path),
+                "name": path.stem,
+                "game": "",
+                "scheme": "",
+                "controls": 0,
+                "valid": False,
+                "active": path.resolve() == active_resolved,
+            }
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    controls = data.get("controls") if isinstance(data.get("controls"), list) else []
+                    active_id = data.get("active_scheme")
+                    for scheme in data.get("schemes", []) if isinstance(data.get("schemes"), list) else []:
+                        if isinstance(scheme, dict) and scheme.get("id") == active_id:
+                            entry["scheme"] = str(scheme.get("name", active_id))
+                            break
+                    entry["name"] = str(data.get("profile_name") or path.stem)
+                    entry["game"] = str(data.get("game") or "")
+                    entry["controls"] = len(controls)
+                    entry["valid"] = True
+            except (OSError, json.JSONDecodeError, ValueError):
+                pass
+            result.append(entry)
+        return result
+
+    def _write_profile_file(self, path: Path, data: dict[str, Any]) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        descriptor, temporary = tempfile.mkstemp(
+            dir=path.parent, prefix=f".{path.stem}.", suffix=".json.tmp"
+        )
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+                json.dump(data, handle, ensure_ascii=False, indent=2, allow_nan=False)
+                handle.write("\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.chmod(temporary, 0o600)
+            os.replace(temporary, path)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+
+    def _free_profile_path(self, name: str) -> Path:
+        slug = wtm.slugify(name)
+        candidate = PROFILE_DIR / f"{slug}.json"
+        suffix = 2
+        while candidate.exists():
+            candidate = PROFILE_DIR / f"{slug}-{suffix}.json"
+            suffix += 1
+        return candidate
+
+    def _rust_validate(self, data: dict[str, Any]) -> tuple[bool, str]:
+        okay, details, temp_path = self._validate_profile_data(data)
+        if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
+        return okay, details
+
+    @Slot(str, str, result=bool)
+    def createProfile(self, name: str, template: str = "blank") -> bool:
+        if self._controller is not None or self._preflight_running:
+            self._set_status(self.tr("Stop controller before editing or saving a profile."))
+            return False
+        if self._dirty:
+            self._set_status(self.tr("Save current changes before switching profiles."))
+            return False
+        display_name = str(name).strip()
+        if not display_name:
+            self._set_status(self.tr("Profile name must not be empty."))
+            return False
+        template = str(template or "blank")
+        try:
+            if template == "default":
+                data = json.loads((ROOT / "profiles" / "default.json").read_text(encoding="utf-8"))
+                data["profile_name"] = display_name
+            elif template in ("free_fire", "free-fire"):
+                data = json.loads((ROOT / "profiles" / "free-fire.json").read_text(encoding="utf-8"))
+                data["profile_name"] = display_name
+            elif template == "blank":
+                data = wtm.blank_profile(display_name)
+            else:
+                raise ValueError(f"unknown template '{template}'")
+            if not isinstance(data, dict):
+                raise ValueError("profile template is not a JSON object")
+            self._ensure_profile_defaults(data)
+            data["profile_name"] = display_name
+            data.setdefault("game", display_name)
+            data["layout_revision"] = 0
+        except (OSError, json.JSONDecodeError, ValueError, TypeError, KeyError) as exc:
+            self._set_status(self.tr("Profile creation failed: {}").format(exc))
+            return False
+        okay, details = self._rust_validate(data)
+        if not okay:
+            self._append_log("PROFILE CREATE REJECTED:\n" + details)
+            self._set_status(self.tr("Profile creation blocked by validation."))
+            return False
+        path = self._free_profile_path(display_name)
+        try:
+            self._write_profile_file(path, data)
+        except OSError as exc:
+            self._set_status(self.tr("Profile creation failed: {}").format(exc))
+            return False
+        self._refresh_profile_files()
+        self._set_status(self.tr("Created profile {}.").format(path.name))
+        return self.loadProfile(str(path))
+
+    @Slot(str, str, result=bool)
+    def renameProfile(self, path_value: str, new_name: str) -> bool:
+        if self._controller is not None or self._preflight_running:
+            self._set_status(self.tr("Stop the controller before editing profiles."))
+            return False
+        display_name = str(new_name).strip()
+        if not display_name:
+            self._set_status(self.tr("Profile name must not be empty."))
+            return False
+        path = self._resolve_profile_path(path_value)
+        if not path.is_file():
+            return False
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError("Profile root must be a JSON object.")
+            self._ensure_profile_defaults(data)
+        except (OSError, json.JSONDecodeError, ValueError, TypeError, KeyError) as exc:
+            self._set_status(self.tr("Rename failed: {}").format(exc))
+            return False
+        data["profile_name"] = display_name
+        target = self._free_profile_path(display_name)
+        try:
+            self._write_profile_file(target, data)
+            if target.resolve() != path.resolve():
+                path.unlink()
+        except OSError as exc:
+            self._set_status(self.tr("Rename failed: {}").format(exc))
+            return False
+        if self._profile_path.resolve() == path.resolve():
+            self._profile_path = target
+            self._profile["profile_name"] = display_name
+            self.profileChanged.emit()
+        self._refresh_profile_files()
+        self._set_status(self.tr("Renamed profile to {}.").format(target.name))
+        return True
+
+    @Slot(str, str, result=bool)
+    def duplicateProfile(self, path_value: str, new_name: str) -> bool:
+        if self._controller is not None or self._preflight_running:
+            self._set_status(self.tr("Stop the controller before editing profiles."))
+            return False
+        display_name = str(new_name).strip()
+        if not display_name:
+            self._set_status(self.tr("Profile name must not be empty."))
+            return False
+        path = self._resolve_profile_path(path_value)
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError("Profile root must be a JSON object.")
+            self._ensure_profile_defaults(data)
+        except (OSError, json.JSONDecodeError, ValueError, TypeError, KeyError) as exc:
+            self._set_status(self.tr("Duplicate failed: {}").format(exc))
+            return False
+        data["profile_name"] = display_name
+        target = self._free_profile_path(display_name)
+        try:
+            self._write_profile_file(target, data)
+        except OSError as exc:
+            self._set_status(self.tr("Duplicate failed: {}").format(exc))
+            return False
+        self._refresh_profile_files()
+        self._set_status(self.tr("Duplicated profile as {}.").format(target.name))
+        return True
+
+    @Slot(str, result=bool)
+    def deleteProfile(self, path_value: str) -> bool:
+        if self._controller is not None or self._preflight_running:
+            self._set_status(self.tr("Stop the controller before deleting profiles."))
+            return False
+        path = self._resolve_profile_path(path_value)
+        if not path.is_file():
+            return False
+        if path.name == "default.json":
+            self._set_status(self.tr("The default template profile cannot be deleted."))
+            return False
+        if path.resolve() == self._profile_path.resolve():
+            self._set_status(self.tr("Switch to another profile before deleting the active one."))
+            return False
+        try:
+            path.unlink()
+        except OSError as exc:
+            self._set_status(self.tr("Delete failed: {}").format(exc))
+            return False
+        self._refresh_profile_files()
+        self._set_status(self.tr("Deleted profile {}.").format(path.name))
+        return True
+
+    @Slot(str, result=bool)
+    def importProfile(self, source_value: str) -> bool:
+        if self._controller is not None or self._preflight_running:
+            self._set_status(self.tr("Stop the controller before importing profiles."))
+            return False
+        source = Path(source_value).expanduser()
+        if not source.is_file():
+            self._set_status(self.tr("Import file does not exist: {}").format(source))
+            return False
+        try:
+            data = json.loads(source.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError("Profile root must be a JSON object.")
+            self._ensure_profile_defaults(data)
+        except (OSError, json.JSONDecodeError, ValueError, TypeError, KeyError) as exc:
+            self._set_status(self.tr("Import failed: {}").format(exc))
+            return False
+        okay, details = self._rust_validate(data)
+        if not okay:
+            self._append_log("PROFILE IMPORT REJECTED:\n" + details)
+            self._set_status(self.tr("Import blocked: Rust validation rejected this profile."))
+            return False
+        display_name = str(data.get("profile_name") or source.stem)
+        target = self._free_profile_path(display_name)
+        try:
+            self._write_profile_file(target, data)
+        except OSError as exc:
+            self._set_status(self.tr("Import failed: {}").format(exc))
+            return False
+        self._refresh_profile_files()
+        self._set_status(self.tr("Imported {} as {}.").format(source.name, target.name))
+        if not self._dirty:
+            return self.loadProfile(str(target))
+        return True
+
+    @Slot(str, str, result=bool)
+    def exportProfile(self, path_value: str, destination_value: str) -> bool:
+        source = self._resolve_profile_path(path_value)
+        if not source.is_file():
+            self._set_status(self.tr("Profile does not exist: {}").format(source))
+            return False
+        destination = Path(destination_value).expanduser()
+        if destination.is_dir():
+            destination = destination / source.name
+        if destination.suffix.lower() != ".json":
+            destination = destination.with_suffix(".json")
+        try:
+            data = json.loads(source.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError("Profile root must be a JSON object.")
+            self._ensure_profile_defaults(data)
+            self._write_profile_file(destination, data)
+        except (OSError, json.JSONDecodeError, ValueError, TypeError, KeyError) as exc:
+            self._set_status(self.tr("Export failed: {}").format(exc))
+            return False
+        self._set_status(self.tr("Exported profile to {}.").format(destination))
+        return True
+
+    def _backup_root(self) -> Path:
+        return PROFILE_DIR / "backups"
+
+    @Slot(result=str)
+    def backupProfiles(self) -> str:
+        try:
+            backup_dir = self._backup_root() / f"backup-{time.strftime('%Y%m%d-%H%M%S')}"
+            suffix = 2
+            while backup_dir.exists():
+                backup_dir = self._backup_root() / f"backup-{time.strftime('%Y%m%d-%H%M%S')}-{suffix}"
+                suffix += 1
+            backup_dir.mkdir(parents=True, exist_ok=False)
+            copied: list[str] = []
+            for path in sorted(PROFILE_DIR.glob("*.json")):
+                if path.is_file():
+                    shutil.copy2(path, backup_dir / path.name)
+                    copied.append(path.name)
+            self._write_profile_file(backup_dir / "manifest.json", {
+                "created": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                "profiles": copied,
+            })
+            self._set_status(self.tr("Backed up {} profile(s) to {}.").format(len(copied), backup_dir.name))
+            return str(backup_dir)
+        except OSError as exc:
+            self._set_status(self.tr("Backup failed: {}").format(exc))
+            return ""
+
+    @Slot(result="QVariantList")
+    def backups(self) -> list[dict[str, str]]:
+        root = self._backup_root()
+        if not root.is_dir():
+            return []
+        result: list[dict[str, str]] = []
+        for path in sorted(root.iterdir(), reverse=True):
+            if path.is_dir():
+                count = len([item for item in path.glob("*.json") if item.name != "manifest.json"])
+                result.append({"name": path.name, "path": str(path), "count": str(count)})
+        return result
+
+    @Slot(str, result=bool)
+    def restoreBackup(self, backup_value: str) -> bool:
+        if self._controller is not None or self._preflight_running:
+            self._set_status(self.tr("Stop the controller before restoring a backup."))
+            return False
+        backup_dir = Path(backup_value).expanduser()
+        if not backup_dir.is_dir():
+            self._set_status(self.tr("Backup folder does not exist."))
+            return False
+        restored = 0
+        for source in sorted(backup_dir.glob("*.json")):
+            if source.name == "manifest.json":
+                continue
+            try:
+                data = json.loads(source.read_text(encoding="utf-8"))
+                if not isinstance(data, dict):
+                    continue
+                self._ensure_profile_defaults(data)
+            except (OSError, json.JSONDecodeError, ValueError, TypeError, KeyError):
+                continue
+            target = PROFILE_DIR / source.name
+            if target.exists():
+                shutil.copy2(target, target.with_suffix(target.suffix + ".bak"))
+            try:
+                self._write_profile_file(target, data)
+                restored += 1
+            except OSError:
+                continue
+        self._refresh_profile_files()
+        if restored:
+            self._set_status(self.tr("Restored {} profile(s) from backup.").format(restored))
+            if not self._dirty and self._profile_path.name != "default.json":
+                self.loadProfile(str(self._profile_path))
+        else:
+            self._set_status(self.tr("No restorable profiles were found in this backup."))
+        return restored > 0
+
+    @Slot(str, result=bool)
+    def resetProfile(self, path_value: str = "") -> bool:
+        if self._controller is not None or self._preflight_running:
+            self._set_status(self.tr("Stop the controller before resetting profiles."))
+            return False
+        target = self._resolve_profile_path(path_value) if path_value else self._profile_path
+        try:
+            template = json.loads((ROOT / "profiles" / "default.json").read_text(encoding="utf-8"))
+            if not isinstance(template, dict):
+                raise ValueError("default template is not a JSON object")
+            self._ensure_profile_defaults(template)
+            devices = None
+            display_name = target.stem
+            if target.is_file():
+                try:
+                    previous = json.loads(target.read_text(encoding="utf-8"))
+                    if isinstance(previous, dict):
+                        if isinstance(previous.get("devices"), dict):
+                            devices = previous["devices"]
+                        display_name = str(previous.get("profile_name") or display_name)
+                except (OSError, json.JSONDecodeError):
+                    pass
+            if devices is not None:
+                template["devices"] = devices
+            template["profile_name"] = display_name
+            template["layout_revision"] = int(time.time_ns() // 1_000_000)
+            template["active_scheme"] = "default"
+            template["schemes"] = [{
+                "id": "default", "name": "Default",
+                "controls": copy.deepcopy(template.get("controls", [])),
+            }]
+            wtm.sync_profile(template)
+            self._write_profile_file(target, template)
+        except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
+            self._set_status(self.tr("Reset failed: {}").format(exc))
+            return False
+        self._refresh_profile_files()
+        if target.resolve() == self._profile_path.resolve():
+            self._profile = template
+            self._layout_dirty = True
+            self._set_dirty(True)
+            self._reset_history()
+            self.profileChanged.emit()
+            self.schemesChanged.emit()
+        self._set_status(self.tr("Profile {} reset to the default layout.").format(target.name))
+        return True
+
+    # ------------------------------------------------------------------
+    # Game Controls panel shortcuts and editor lifecycle
+    # ------------------------------------------------------------------
+
+    def _set_game_control(self, key: str, value: Any) -> None:
+        if self._editing_blocked():
+            return
+        game_controls = self._profile.setdefault("game_controls", {})
+        if not isinstance(game_controls, dict):
+            game_controls = {}
+            self._profile["game_controls"] = game_controls
+        if game_controls.get(key) == value:
+            return
+        self._push_undo()
+        game_controls[key] = value
+        self._set_dirty(True)
+        self.profileChanged.emit()
+        self._queue_overlay_publish()
+
+    @Slot(bool)
+    def setGameControlsEnabled(self, value: bool) -> None:
+        self._set_game_control("enabled", bool(value))
+
+    @Slot(bool)
+    def setShowOverlay(self, value: bool) -> None:
+        self._set_game_control("show_overlay", bool(value))
+
+    @Slot(float)
+    def setOverlayOpacity(self, value: float) -> None:
+        try:
+            opacity = max(0.0, min(1.0, float(value)))
+        except (TypeError, ValueError):
+            return
+        self._set_game_control("overlay_opacity", opacity)
+
+    @Slot(bool)
+    def setEditorOpen(self, value: bool) -> None:
+        """Pause background status probes while the full-screen editor is open."""
+        value = bool(value)
+        if self._editor_open == value:
+            return
+        self._editor_open = value
+        if value:
+            self._status_polling_was_active = self._status_timer.isActive()
+            self._status_timer.stop()
+        else:
+            if self._status_polling_was_active:
+                self._status_timer.start()
+                QTimer.singleShot(0, self.refreshServerStatus)
+            self._status_polling_was_active = False
+            if self._screen_preview_enabled:
+                self.setScreenPreviewEnabled(False)
+        self.uiSettingsChanged.emit()
+
+    # ------------------------------------------------------------------
+    # Persistent UI settings (~/.config/waytouch/ui.json)
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _ui_settings_path() -> Path:
+        config_home = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+        return config_home / "waytouch" / "ui.json"
+
+    def _load_ui_settings(self) -> dict[str, Any]:
+        try:
+            data = json.loads(self._ui_settings_path().read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except (OSError, json.JSONDecodeError, ValueError):
+            return {}
+
+    @Slot(str, "QVariant", result="QVariant")
+    def uiSetting(self, key: str, default: Any = None) -> Any:
+        return self._ui_settings.get(key, default)
+
+    @Slot(str, "QVariant", result=bool)
+    def setUiSetting(self, key: str, value: Any) -> bool:
+        if self._ui_settings.get(key) == value:
+            return True
+        self._ui_settings[key] = value
+        try:
+            path = self._ui_settings_path()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix=".ui.", suffix=".tmp")
+            try:
+                with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+                    json.dump(self._ui_settings, handle, ensure_ascii=False, indent=2, allow_nan=False)
+                    handle.write("\n")
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                os.chmod(temporary, 0o600)
+                os.replace(temporary, path)
+            finally:
+                if os.path.exists(temporary):
+                    os.unlink(temporary)
+        except OSError as exc:
+            self._append_log(f"UI SETTINGS SAVE ERROR: {exc}")
+            return False
+        self.uiSettingsChanged.emit()
+        return True
+
+    # ------------------------------------------------------------------
+    # Passive Android controls overlay (protocol OVERLAY on port 27184)
+    # ------------------------------------------------------------------
+
+    def _overlay_should_show(self) -> bool:
+        game_controls = self._profile.get("game_controls") if isinstance(self._profile, dict) else {}
+        if not isinstance(game_controls, dict) or not bool(game_controls.get("show_overlay", True)):
+            return False
+        running = self._preflight_running or (
+            self._controller is not None and self._controller.state() != QProcess.NotRunning
+        )
+        return running
+
+    def _build_overlay_payload(self, show: bool | None = None) -> dict[str, Any]:
+        visible = self._overlay_should_show() if show is None else bool(show)
+        return wtm.overlay_payload(
+            self._profile,
+            visible,
+            lambda code, source: key_name_for_code(int(code), str(source)),
+        )
+
+    def _queue_overlay_publish(self, show: bool | None = None) -> None:
+        """Send the current overlay snapshot to Android without blocking the UI."""
+        if not isinstance(self._profile, dict) or not self._profile:
+            return
+        try:
+            payload = self._build_overlay_payload(show)
+        except (TypeError, ValueError, KeyError):
+            return
+        with self._overlay_lock:
+            self._overlay_revision = max(self._overlay_revision + 1, time.time_ns() // 1_000_000)
+            revision = self._overlay_revision
+        threading.Thread(
+            target=self._send_overlay_payload,
+            args=(revision, payload),
+            name="waytouch-overlay-publish",
+            daemon=True,
+        ).start()
+
+    def _send_overlay_payload(self, revision: int, payload: dict[str, Any]) -> str:
+        """Publish one OVERLAY frame; returns the Android reply or OFFLINE ..."""
+        try:
+            body = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+            command = f"OVERLAY {revision} {body}\n"
+            with socket.create_connection(("127.0.0.1", 27184), timeout=0.45) as connection:
+                connection.settimeout(0.45)
+                _authenticate_socket(connection)
+                connection.sendall(command.encode("utf-8"))
+                with connection.makefile("r", encoding="utf-8") as reader:
+                    reply = reader.readline().strip()
+        except (OSError, ValueError, TypeError) as exc:
+            reply = f"OFFLINE {exc}"
+        self._overlay_last_result = reply
+        return reply
+
+    # ------------------------------------------------------------------
+    # Editor helpers: discard, screen capture, key capture, diagnostics
+    # ------------------------------------------------------------------
+
+    @Slot(result=bool)
+    def discardChanges(self) -> bool:
+        """Revert the in-memory profile to the last saved file (editor Cancel)."""
+        if self._controller is not None or self._preflight_running:
+            self._set_status(self.tr("Stop the controller before editing the profile."))
+            return False
+        try:
+            data = json.loads(self._profile_path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError("Profile root must be a JSON object.")
+            self._ensure_profile_defaults(data)
+            data.setdefault("layout_revision", 0)
+        except (OSError, json.JSONDecodeError, ValueError, TypeError, KeyError) as exc:
+            self._set_status(self.tr("Profile load failed: {}").format(exc))
+            return False
+        self._profile = data
+        self._layout_dirty = False
+        self._set_dirty(False)
+        self._reset_history()
+        self.profileChanged.emit()
+        self.schemesChanged.emit()
+        self._set_status(self.tr("Reverted to the last saved profile."))
+        return True
+
+    def _store_screen_png(self, data: bytes) -> str:
+        state_home = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
+        directory = state_home / "waytouch"
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+            target = directory / "screen-capture.png"
+            descriptor, temporary = tempfile.mkstemp(dir=directory, prefix=".screen.", suffix=".tmp")
+            try:
+                with os.fdopen(descriptor, "wb") as handle:
+                    handle.write(data)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                os.chmod(temporary, 0o600)
+                os.replace(temporary, target)
+            finally:
+                if os.path.exists(temporary):
+                    os.unlink(temporary)
+        except OSError as exc:
+            self._set_status(self.tr("Screen capture could not be saved: {}").format(exc))
+            return ""
+        self._screen_capture_path = str(target)
+        self._screen_capture_stamp += 1
+        self.screenCaptureChanged.emit()
+        return str(target)
+
+    @Slot(result=str)
+    def captureAndroidScreen(self) -> str:
+        """Grab the live Waydroid screen once via ADB for the Controls Editor canvas."""
+        try:
+            result = subprocess.run(
+                ["adb", "exec-out", "screencap", "-p"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=2.5,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            self._set_status(self.tr("Screen capture unavailable: {}").format(exc))
+            return ""
+        if result.returncode != 0 or not result.stdout.startswith(b"\x89PNG"):
+            self._set_status(
+                self.tr("Screen capture failed. Start Waydroid, connect ADB and open the game first.")
+            )
+            return ""
+        stored = self._store_screen_png(result.stdout)
+        if stored:
+            self._set_status(self.tr("Captured the live Android screen."))
+        return stored
+
+    @Slot(bool, result=bool)
+    def setScreenPreviewEnabled(self, value: bool) -> bool:
+        """Non-blocking periodic screen capture while the Controls Editor is open.
+
+        Frames are fetched by an asynchronous QProcess every 1.2 s; the Rust
+        input engine is a separate process and is never paused or blocked.
+        """
+        value = bool(value)
+        if value and not self._editor_open:
+            self._set_status(self.tr("Open the Controls Editor to preview the live screen."))
+            value = False
+        if self._screen_preview_timer is None:
+            timer = QTimer(self)
+            try:
+                configured = int(self._ui_settings.get("editor_live_screen_interval_ms", 1200))
+            except (TypeError, ValueError):
+                configured = 1200
+            self._screen_preview_base_interval_ms = max(800, min(3000, configured))
+            timer.setInterval(self._screen_preview_base_interval_ms)
+            timer.timeout.connect(self._request_screen_preview_frame)
+            self._screen_preview_timer = timer
+        if value and not self._screen_preview_timer.isActive():
+            self._screen_preview_failures = 0
+            self._screen_preview_timer.setInterval(self._screen_preview_base_interval_ms)
+        if self._screen_preview_enabled == value:
+            if value:
+                self._request_screen_preview_frame()
+            return value
+        self._screen_preview_enabled = value
+        if value:
+            self._screen_preview_timer.start()
+            self._request_screen_preview_frame()
+            self._set_status(self.tr("Live screen preview enabled (1.2 s refresh)."))
+        else:
+            self._screen_preview_timer.stop()
+            if self._screen_preview_process is not None and self._screen_preview_process.state() != QProcess.NotRunning:
+                self._screen_preview_process.kill()
+            self._set_status(self.tr("Live screen preview stopped."))
+        self.screenCaptureChanged.emit()
+        return value
+
+    def _request_screen_preview_frame(self) -> None:
+        if not self._screen_preview_enabled or self._editor_open is False:
+            return
+        process = self._screen_preview_process
+        if process is not None and process.state() != QProcess.NotRunning:
+            return  # previous frame still in flight; drop this tick
+        process = QProcess(self)
+        process.setProgram("adb")
+        process.setArguments(["exec-out", "screencap", "-p"])
+        process.setProcessChannelMode(QProcess.SeparateChannels)
+        process.finished.connect(lambda code, _status, p=process: self._screen_preview_finished(p, code))
+        process.errorOccurred.connect(lambda _error, p=process: self._screen_preview_error(p))
+        self._screen_preview_process = process
+        process.start()
+        QTimer.singleShot(2500, lambda p=process: self._screen_preview_watchdog(p))
+
+    def _screen_preview_watchdog(self, process: QProcess) -> None:
+        if self._screen_preview_process is process and process.state() != QProcess.NotRunning:
+            # Never let a stalled adb call hold the preview pipeline forever.
+            process.kill()
+            self._screen_preview_note_failure()
+
+    def _screen_preview_note_success(self) -> None:
+        self._screen_preview_failures = 0
+        if self._screen_preview_timer is not None:
+            self._screen_preview_timer.setInterval(self._screen_preview_base_interval_ms)
+
+    def _screen_preview_note_failure(self) -> None:
+        """Back off capture frequency when ADB/screencap is unavailable."""
+        self._screen_preview_failures = min(10, self._screen_preview_failures + 1)
+        if self._screen_preview_timer is None:
+            return
+        # 1.5x backoff capped at 5 s so a disconnected device is not polled hard.
+        interval = int(self._screen_preview_base_interval_ms * (1.5 ** min(4, self._screen_preview_failures)))
+        self._screen_preview_timer.setInterval(min(5000, max(self._screen_preview_base_interval_ms, interval)))
+
+    def _screen_preview_finished(self, process: QProcess, code: int) -> None:
+        data = bytes(process.readAllStandardOutput())
+        process.deleteLater()
+        if self._screen_preview_process is process:
+            self._screen_preview_process = None
+        if code == 0 and data.startswith(b"\x89PNG"):
+            if self._store_screen_png(data):
+                self._screen_preview_note_success()
+                return
+        self._screen_preview_note_failure()
+
+    def _screen_preview_error(self, process: QProcess) -> None:
+        if self._screen_preview_process is process:
+            self._screen_preview_process = None
+        self._release_process(process)
+        self._screen_preview_note_failure()
+
+    @staticmethod
+    def _release_process(process: QProcess) -> None:
+        try:
+            if process.state() != QProcess.NotRunning:
+                process.kill()
+                process.waitForFinished(200)
+        except RuntimeError:
+            pass
+        process.deleteLater()
+
+    @Slot(int, str, result=str)
+    def keyNameForEvdev(self, code: int, source: str = "key") -> str:
+        return key_name_for_code(int(code), str(source))
+
+    def _query_android_display(self) -> dict[str, Any] | None:
+        try:
+            with socket.create_connection(("127.0.0.1", 27184), timeout=0.6) as connection:
+                connection.settimeout(0.6)
+                _authenticate_socket(connection)
+                connection.sendall(b"DISPLAY\n")
+                with connection.makefile("r", encoding="utf-8") as reader:
+                    line = reader.readline().strip()
+            if not line or line.startswith("ERR"):
+                return None
+            data = json.loads(line)
+            width, height = int(data["width"]), int(data["height"])
+            rotation = int(data.get("rotation", 0)) % 4
+            if width < 2 or height < 2:
+                return None
+            return {"width": width, "height": height, "rotation": rotation}
+        except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
+            return None
+
+    @Slot(result=bool)
+    def syncDisplayFromAndroid(self) -> bool:
+        """Calibration helper: adopt the live Android display size and rotation."""
+        if self._editing_blocked():
+            return False
+        display = self._query_android_display()
+        if display is None:
+            self._set_status(
+                self.tr("Android display is unavailable. Start Waydroid and the Android service first.")
+            )
+            return False
+        current = self._profile.setdefault("display", {})
+        if current.get("width") == display["width"] and current.get("height") == display["height"] \
+                and int(current.get("rotation", 0)) == display["rotation"]:
+            self._set_status(
+                self.tr("Display already matches Android: %1 × %2 (rotation %3).")
+                .replace("%1", str(display["width"]))
+                .replace("%2", str(display["height"]))
+                .replace("%3", str(display["rotation"]))
+            )
+            return True
+        self._push_undo()
+        current["width"] = display["width"]
+        current["height"] = display["height"]
+        current["rotation"] = display["rotation"]
+        self._set_dirty(True)
+        self.profileChanged.emit()
+        self._set_status(
+            self.tr("Display synced from Android: %1 × %2 (rotation %3).")
+            .replace("%1", str(display["width"]))
+            .replace("%2", str(display["height"]))
+            .replace("%3", str(display["rotation"]))
+        )
+        return True
+
+    @Slot(int, str, result=int)
+    def evdevCodeForQtKey(self, qt_key: int, text: str = "") -> int:
+        """Translate a Qt key event into a Linux evdev KEY_* code (-1 if unknown)."""
+        special = {
+            0x20: 57, 0x01000004: 28, 0x01000005: 28, 0x01000001: 15, 0x01000003: 14,
+            0x01000020: 42, 0x01000012: 105, 0x01000013: 103, 0x01000014: 106,
+            0x01000015: 108, 0x01000016: 104, 0x01000017: 109, 0x01000010: 102,
+            0x01000011: 107, 0x01000006: 110, 0x01000007: 111,
+            0x2d: 12, 0x3d: 13, 0x5b: 26, 0x5d: 27, 0x5c: 43, 0x3b: 39,
+            0x27: 40, 0x60: 41, 0x2c: 51, 0x2e: 52, 0x2f: 53,
+        }
+        if qt_key in special:
+            return special[qt_key]
+        if 0x41 <= qt_key <= 0x5A:  # A-Z
+            letters = [
+                30, 48, 46, 32, 18, 33, 34, 35, 23, 36, 37, 38, 50,
+                49, 24, 25, 16, 19, 31, 20, 22, 47, 17, 45, 21, 44,
+            ]
+            return letters[qt_key - 0x41]
+        if 0x30 <= qt_key <= 0x39:  # 1..9 then 0
+            digit = qt_key - 0x30
+            return 11 if digit == 0 else digit + 1
+        if 0x01000030 <= qt_key <= 0x0100003B:  # F1..F12
+            index = qt_key - 0x01000030
+            return (59 + index) if index < 10 else (87 + (index - 10))
+        if text and len(text) == 1:
+            lowered = text.lower()
+            if "a" <= lowered <= "z":
+                return self.evdevCodeForQtKey(ord(lowered.upper()), "")
+        return -1
 
 def main() -> int:
     from PySide6.QtGui import QGuiApplication
@@ -1661,6 +3267,7 @@ def main() -> int:
     if not engine.rootObjects():
         return 2
     backend.quitRequested.connect(app.quit)
+    app.aboutToQuit.connect(backend.shutdown)
     if os.environ.get("WAYTOUCH_SMOKE_TEST") == "1":
         QTimer.singleShot(500, app.quit)
     return app.exec()

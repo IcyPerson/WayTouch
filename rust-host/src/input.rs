@@ -335,6 +335,13 @@ impl FrameBuilder {
     }
 }
 
+fn unix_time_micros() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_micros()
+}
+
 fn timestamp_micros(time: SystemTime) -> u128 {
     time.duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -849,8 +856,11 @@ pub(crate) enum DeviceMessage {
     Removed {
         path: PathBuf,
     },
-    /// Periodic wake-up so runtime configuration can be applied without input.
-    Tick,
+    /// Periodic wake-up so runtime configuration (layout sync, tap pulses,
+    /// repeated taps, swipe/zoom/macro animation) can advance without input.
+    Tick {
+        timestamp_micros: u128,
+    },
 }
 
 fn selected_path_for_event_node<'a>(
@@ -957,11 +967,55 @@ fn update_emergency_chord(
     ctrl && alt && contains(KeyCode::KEY_ESC.0)
 }
 
+/// Deadline-based tick scheduler for the input control loop.
+///
+/// Ticks used to be produced only by `recv_timeout` timeouts, so a continuous
+/// stream of keyboard or mouse frames could starve every timed control
+/// (repeated taps, swipe, zoom, macros, tap pulses). The scheduler owns a
+/// monotonic deadline, is polled after *every* dequeued message as well as on
+/// timeouts, and advances the deadline from "now" after each tick so a stalled
+/// loop never emits a catch-up burst.
+#[derive(Clone, Debug)]
+pub(crate) struct TickScheduler {
+    interval: Duration,
+    next_deadline: Instant,
+}
+
+impl TickScheduler {
+    pub(crate) fn new(interval: Duration, start: Instant) -> Self {
+        Self {
+            interval,
+            next_deadline: start + interval,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn deadline(&self) -> Instant {
+        self.next_deadline
+    }
+
+    /// Time the caller may block before the next tick is due.
+    pub(crate) fn timeout(&self, now: Instant) -> Duration {
+        self.next_deadline.saturating_duration_since(now)
+    }
+
+    /// True when a tick is due; consumes the deadline and schedules the next
+    /// one from `now` (missed ticks are collapsed, never replayed in a burst).
+    pub(crate) fn poll(&mut self, now: Instant) -> bool {
+        if now < self.next_deadline {
+            return false;
+        }
+        self.next_deadline = now + self.interval;
+        true
+    }
+}
+
 /// Captures selected keyboard devices for key mapping. The selected physical
 /// mouse remains shared with the desktop until MouseCaptureControl is toggled by F1.
 pub(crate) fn run_selected<F>(
     paths: &[PathBuf],
     motion_counters: Arc<InputMotionCounters>,
+    tick_interval: Duration,
     mut handler: F,
 ) -> Result<(), Box<dyn std::error::Error>>
 where
@@ -1044,6 +1098,7 @@ where
 
     let mut emergency_stop = false;
     let mut terminal_error: Option<String> = None;
+    let mut ticks = TickScheduler::new(tick_interval, Instant::now());
 
     'control: loop {
         let now = Instant::now();
@@ -1120,12 +1175,19 @@ where
             next_scan = now + SCAN_INTERVAL;
         }
 
-        // Wake periodically even when the user is idle; the controller uses this
-        // tick to apply Android layout changes immediately without waiting for a key.
+        // Deadline-based scheduling: block until the next device scan or
+        // tick deadline, whichever comes first. After handling any message we
+        // also poll the tick deadline, so a continuous frame flood can never
+        // starve timed controls. The tick is emitted with the real timestamp
+        // used by the mapper's monotonic logic.
+        let wait_now = Instant::now();
         let timeout = next_scan
-            .saturating_duration_since(Instant::now())
-            .min(Duration::from_millis(100));
-        match queue.recv_timeout(timeout) {
+            .saturating_duration_since(wait_now)
+            .min(ticks.timeout(wait_now));
+        let outcome = queue.recv_timeout(timeout);
+        let after = Instant::now();
+        let mut break_after_tick = false;
+        match outcome {
             Ok(WorkerMessage::Frame(frame)) => {
                 if update_emergency_chord(&frame, &mut held_keys) {
                     emergency_stop = true;
@@ -1133,7 +1195,7 @@ where
                 }
                 if let Err(error) = handler(DeviceMessage::Frame(frame), &mouse_capture) {
                     terminal_error = Some(error);
-                    break 'control;
+                    break_after_tick = true;
                 }
             }
             Ok(WorkerMessage::Stopped { path, name, reason }) => {
@@ -1151,17 +1213,29 @@ where
                 );
                 if let Err(error) = handler(DeviceMessage::Removed { path }, &mouse_capture) {
                     terminal_error = Some(error);
-                    break 'control;
+                    break_after_tick = true;
                 }
             }
             Err(RecvTimeoutError::Timeout) => {
-                if let Err(error) = handler(DeviceMessage::Tick, &mouse_capture) {
-                    terminal_error = Some(error);
-                    break 'control;
-                }
+                // The timeout may belong to a device scan instead of the tick;
+                // ticks.poll() below decides whether a tick is actually due.
             }
             Err(RecvTimeoutError::Disconnected) => {
                 terminal_error = Some("all evdev reader channels disconnected".into());
+                break 'control;
+            }
+        }
+        if break_after_tick {
+            break 'control;
+        }
+        // Emit the tick here, not only in the timeout branch: this is what
+        // keeps timed controls alive while keyboard/mouse frames flood in.
+        if ticks.poll(after) {
+            let tick = DeviceMessage::Tick {
+                timestamp_micros: unix_time_micros(),
+            };
+            if let Err(error) = handler(tick, &mouse_capture) {
+                terminal_error = Some(error);
                 break 'control;
             }
         }
@@ -1795,5 +1869,74 @@ mod tests {
 
         assert!(stable_aliases_for(&root, &event).is_empty());
         std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod tick_scheduler_tests {
+    use super::*;
+
+    #[test]
+    fn scheduler_waits_for_the_deadline_and_resets_from_now() {
+        let start = Instant::now();
+        let mut ticks = TickScheduler::new(Duration::from_millis(16), start);
+        let deadline = start + Duration::from_millis(16);
+        assert!(ticks.deadline() == deadline);
+        assert_eq!(ticks.timeout(start), Duration::from_millis(16));
+        assert!(!ticks.poll(start + Duration::from_millis(15)));
+        assert!(ticks.poll(deadline));
+        // The next deadline is relative to the moment the tick ran.
+        let late = start + Duration::from_millis(70);
+        assert!(ticks.poll(late));
+        assert_eq!(ticks.deadline(), late + Duration::from_millis(16));
+        assert_eq!(ticks.timeout(late), Duration::from_millis(16));
+    }
+
+    #[test]
+    fn stalled_loop_collapses_missed_ticks_into_one_without_burst() {
+        let start = Instant::now();
+        let mut ticks = TickScheduler::new(Duration::from_millis(16), start);
+        // Simulate a 10-second stall: only one tick fires, then a full
+        // interval must pass before the next one.
+        let now = start + Duration::from_secs(10);
+        assert!(ticks.poll(now));
+        assert!(!ticks.poll(now));
+        assert!(!ticks.poll(now + Duration::from_millis(15)));
+        assert!(ticks.poll(now + Duration::from_millis(16)));
+    }
+
+    #[test]
+    fn frame_flood_never_starves_ticks_and_intervals_stay_bounded() {
+        // 10 seconds of 1-frame-per-millisecond traffic (keyboard flood) with
+        // the scheduler polled after every frame, exactly like the control loop.
+        let start = Instant::now();
+        let mut ticks = TickScheduler::new(Duration::from_millis(16), start);
+        let mut tick_times = Vec::new();
+        let mut frames = 0u64;
+        for millisecond in 1..=10_000u64 {
+            let now = start + Duration::from_millis(millisecond);
+            frames += 1; // one frame dequeued every millisecond
+            if ticks.poll(now) {
+                tick_times.push(millisecond);
+            }
+        }
+        assert_eq!(frames, 10_000);
+        assert!(
+            (625..=627).contains(&tick_times.len()),
+            "expected ~625 ticks in 10 s, got {}",
+            tick_times.len()
+        );
+        let max_gap = tick_times
+            .windows(2)
+            .map(|pair| pair[1] - pair[0])
+            .max()
+            .unwrap();
+        let min_gap = tick_times
+            .windows(2)
+            .map(|pair| pair[1] - pair[0])
+            .min()
+            .unwrap();
+        assert!(min_gap >= 16, "ticks must not burst: min gap {min_gap} ms");
+        assert!(max_gap <= 17, "ticks must not starve: max gap {max_gap} ms");
     }
 }

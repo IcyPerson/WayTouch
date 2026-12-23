@@ -41,7 +41,7 @@ body:
     attributes:
       label: WayTouch version
       description: Run `waytouch-host --version` or check the release/AppImage you downloaded.
-      placeholder: "2.1.1"
+      placeholder: "2.4.0"
     validations:
       required: true
   - type: input

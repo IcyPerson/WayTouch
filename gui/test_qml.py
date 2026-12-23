@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Headless QML load test used by scripts/build.sh."""
+"""Headless QML load and interaction test used by scripts/build.sh."""
 
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QTimer, QUrl
+from PySide6.QtCore import QMetaObject, QObject, QTimer, QUrl
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -41,10 +41,37 @@ if errors:
     raise SystemExit("Qt Quick emitted QML warnings/errors")
 
 root = engine.rootObjects()[0]
-root.setProperty("width", 1180)
-root.setProperty("height", 800)
+root.setProperty("width", 1380)
+root.setProperty("height", 880)
+app.processEvents()
 
-# F2 Aim lock must have a visible banner in the command bar.
+# --- Shell: sidebar navigation with eight functional sections ---------------
+section_ids = ["dashboard", "controls", "profiles", "devices", "mouse", "connection", "diagnostics", "settings"]
+section_items = root.property("sectionItems")
+if hasattr(section_items, "toVariant"):
+    section_items = section_items.toVariant()
+if section_items is None or len(section_items) != len(section_ids):
+    raise SystemExit(f"Sidebar must expose {len(section_ids)} sections, got {section_items}")
+for index, section_id in enumerate(section_ids):
+    root.setProperty("sectionIndex", index)
+    app.processEvents()
+    if int(root.property("sectionIndex")) != index:
+        raise SystemExit(f"Section navigation failed for index {index}")
+
+page_names = [
+    "dashboardPage", "gameControlsPage", "profilesPage", "inputDevicesPage",
+    "mouseSettingsPage", "connectionPage", "diagnosticsPage", "generalSettingsPage",
+]
+for page_name in page_names:
+    if root.findChild(QObject, page_name) is None:
+        raise SystemExit(f"Section page missing from the workspace: {page_name}")
+
+if root.findChild(QObject, "sidebar") is None:
+    raise SystemExit("Sidebar is missing from the workspace.")
+if root.findChild(QObject, "editorButton") is None or root.findChild(QObject, "startStopButton") is None:
+    raise SystemExit("Top toolbar actions are missing.")
+
+# --- F2 Aim lock banner in the command bar -----------------------------------
 aim_banner = root.findChild(QObject, "cameraLockedBanner")
 if aim_banner is None:
     raise SystemExit("F2 camera-lock banner is missing from the command bar.")
@@ -57,30 +84,71 @@ app.processEvents()
 if bool(aim_banner.property("visible")):
     raise SystemExit("F2 Aim-lock banner did not hide after unlocking.")
 
-panels = root.findChildren(QObject, "glassPanel")
-heights = [float(panel.property("height")) for panel in panels]
-if len(panels) != 19 or any(height < 60 for height in heights):
-    raise SystemExit(f"Glass panel layout collapsed: count={len(panels)} heights={heights}")
+# --- Controls Editor is lazy-loaded, functional and unloaded when closed -----
+loader = root.findChild(QObject, "editorLoader")
+if loader is None:
+    raise SystemExit("Controls Editor loader is missing.")
+if bool(loader.property("active")):
+    raise SystemExit("Controls Editor must not be instantiated while closed.")
 
-# All five sections live in one unified scrollable page.
-sections = root.findChildren(QObject, "unifiedSection")
-section_heights = [float(section.property("height")) for section in sections]
-if len(sections) != 5 or any(height < 60 for height in section_heights):
-    raise SystemExit(
-        f"Unified section layout collapsed: count={len(sections)} heights={section_heights}"
-    )
+root.setProperty("editorActive", True)
+app.processEvents()
+app.processEvents()
+if not bool(loader.property("active")):
+    raise SystemExit("Controls Editor did not activate.")
+editor = loader.property("item")
+if editor is None:
+    raise SystemExit("Controls Editor item was not created.")
+for required in ("editorCanvas", "editorToolbox", "editorPropertiesPanel", "editorCaptureOverlay"):
+    if editor.findChild(QObject, required) is None:
+        raise SystemExit(f"Controls Editor element missing: {required}")
 
-for section in range(5):
-    root.setProperty("sectionIndex", section)
-    app.processEvents()
-    if int(root.property("sectionIndex")) != section:
-        raise SystemExit(f"Section navigation failed for index {section}")
+if backend.editorOpen is not True:
+    raise SystemExit("Backend was not told that the editor opened.")
+if backend._status_timer.isActive():
+    raise SystemExit("Background status polling must pause while the editor is open.")
+# auto_probe=False means no background polling is configured, so it must not
+# be started merely by closing the editor later.
+backend._status_timer.start()
+app.processEvents()
 
-print(
-    f"QML_LAYOUT_OK size=1180x800 panels={len(panels)} "
-    f"minHeight={min(heights):.1f} maxHeight={max(heights):.1f} sections=5"
-)
-print("QML_LOAD_OK roots=1 style=Material qt=6")
+editor.setProperty("selectedId", "jump")
+app.processEvents()
+new_id = backend.addControl("swipe", 0.42, 0.42)
+if not new_id:
+    raise SystemExit("Editor could not add a swipe control: " + backend.statusMessage)
+app.processEvents()
+editor.setProperty("selectedId", new_id)
+app.processEvents()
+QMetaObject.invokeMethod(editor, "deleteSelected")
+app.processEvents()
+if any(control.get("id") == new_id for control in backend.profile["controls"]):
+    raise SystemExit("Editor deleteSelected did not remove the control.")
+if not backend.undo():
+    raise SystemExit("Undo after editor deletion failed.")
+app.processEvents()
+if not any(control.get("id") == new_id for control in backend.profile["controls"]):
+    raise SystemExit("Undo did not restore the deleted control.")
+backend.undo()  # undo the add as well: return to the shipped profile state
+app.processEvents()
+
+root.setProperty("editorActive", False)
+app.processEvents()
+app.processEvents()
+if bool(loader.property("active")) or loader.property("item") is not None:
+    raise SystemExit("Controls Editor must be unloaded after closing.")
+if not backend._status_timer.isActive():
+    raise SystemExit("Background status polling must resume after the editor closes.")
+# Stop the timer again so this test performs no ADB probing.
+backend._status_timer.stop()
+backend.shutdown()
+
+if errors:
+    for error in errors:
+        print(error, file=sys.stderr)
+    raise SystemExit("Qt Quick emitted QML warnings/errors during interaction")
+
+print("QML_LAYOUT_OK sections=8 pages=8 editor=true")
 
 # Exercise real QObject notify bindings against the production backend.
 from PySide6.QtQml import QQmlComponent  # noqa: E402
@@ -123,7 +191,8 @@ if abs(actual_x - updated_position[0]) > 0.001 or abs(actual_y - updated_positio
     raise SystemExit(
         f"Action position binding failed: expected={updated_position}, actual={[actual_x, actual_y]}"
     )
-backend.updateAction(0, "position", original_position)
+backend.discardChanges()
 app.processEvents()
 probe.deleteLater()
 print("PROFILE_REACTIVE_BINDINGS_OK position_xy=true")
+print("QML_LOAD_OK roots=1 style=Material qt=6")

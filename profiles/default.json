@@ -1,5 +1,7 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
+  "profile_name": "Default Template",
+  "game": "Generic",
   "layout_revision": 1793879447633,
   "display": {
     "width": 1920,
@@ -10,6 +12,11 @@
     "keyboard": [],
     "mouse": [],
     "suppress": []
+  },
+  "game_controls": {
+    "enabled": true,
+    "show_overlay": true,
+    "overlay_opacity": 0.6
   },
   "movement": {
     "center": [
@@ -176,5 +183,619 @@
         0.29
       ]
     }
-  ]
+  ],
+  "controls": [
+    {
+      "id": "movement",
+      "type": "dpad",
+      "label": "Movement",
+      "position": [
+        0.19,
+        0.685
+      ],
+      "size": [
+        0.28049,
+        0.28049
+      ],
+      "binding": {},
+      "activation": "hold",
+      "visible": true,
+      "enabled": true,
+      "opacity": 0.5,
+      "config": {
+        "keys": {
+          "up": 17,
+          "left": 30,
+          "down": 31,
+          "right": 32
+        },
+        "radius": 0.14024487,
+        "diagonal_normalize": true
+      }
+    },
+    {
+      "id": "sprint",
+      "type": "tap",
+      "label": "Sprint",
+      "position": [
+        0.915,
+        0.13
+      ],
+      "size": [
+        0.07,
+        0.07
+      ],
+      "binding": {
+        "source": "key",
+        "code": 42
+      },
+      "activation": "hold",
+      "visible": true,
+      "enabled": true,
+      "opacity": 0.6
+    },
+    {
+      "id": "action_11",
+      "type": "tap",
+      "label": "Action 11",
+      "position": [
+        0.475,
+        0.29
+      ],
+      "size": [
+        0.07,
+        0.07
+      ],
+      "binding": {
+        "source": "key",
+        "code": 16
+      },
+      "activation": "hold",
+      "visible": true,
+      "enabled": true,
+      "opacity": 0.6
+    },
+    {
+      "id": "action_12",
+      "type": "tap",
+      "label": "Action 12",
+      "position": [
+        0.545,
+        0.29
+      ],
+      "size": [
+        0.07,
+        0.07
+      ],
+      "binding": {
+        "source": "key",
+        "code": 18
+      },
+      "activation": "hold",
+      "visible": true,
+      "enabled": true,
+      "opacity": 0.6
+    },
+    {
+      "id": "aim",
+      "type": "tap",
+      "label": "Aim",
+      "position": [
+        0.965,
+        0.525
+      ],
+      "size": [
+        0.07,
+        0.07
+      ],
+      "binding": {
+        "source": "mouse",
+        "code": 273
+      },
+      "activation": "hold",
+      "visible": true,
+      "enabled": true,
+      "opacity": 0.6
+    },
+    {
+      "id": "jump",
+      "type": "tap",
+      "label": "Jump",
+      "position": [
+        0.955,
+        0.725
+      ],
+      "size": [
+        0.07,
+        0.07
+      ],
+      "binding": {
+        "source": "key",
+        "code": 57
+      },
+      "activation": "hold",
+      "visible": true,
+      "enabled": true,
+      "opacity": 0.6
+    },
+    {
+      "id": "interact",
+      "type": "tap",
+      "label": "Interact",
+      "position": [
+        0.34,
+        0.75
+      ],
+      "size": [
+        0.07,
+        0.07
+      ],
+      "binding": {
+        "source": "key",
+        "code": 33
+      },
+      "activation": "hold",
+      "visible": true,
+      "enabled": true,
+      "opacity": 0.6
+    },
+    {
+      "id": "fire",
+      "type": "tap",
+      "label": "Fire",
+      "position": [
+        0.86,
+        0.76
+      ],
+      "size": [
+        0.07,
+        0.07
+      ],
+      "binding": {
+        "source": "mouse",
+        "code": 272
+      },
+      "activation": "hold",
+      "visible": true,
+      "enabled": true,
+      "opacity": 0.6
+    },
+    {
+      "id": "action_8",
+      "type": "tap",
+      "label": "Action 8",
+      "position": [
+        0.425,
+        0.895
+      ],
+      "size": [
+        0.07,
+        0.07
+      ],
+      "binding": {
+        "source": "key",
+        "code": 2
+      },
+      "activation": "hold",
+      "visible": true,
+      "enabled": true,
+      "opacity": 0.6
+    },
+    {
+      "id": "action_10",
+      "type": "tap",
+      "label": "Action 10",
+      "position": [
+        0.065,
+        0.905
+      ],
+      "size": [
+        0.07,
+        0.07
+      ],
+      "binding": {
+        "source": "key",
+        "code": 45
+      },
+      "activation": "hold",
+      "visible": true,
+      "enabled": true,
+      "opacity": 0.6
+    },
+    {
+      "id": "action_9",
+      "type": "tap",
+      "label": "Action 9",
+      "position": [
+        0.545,
+        0.905
+      ],
+      "size": [
+        0.07,
+        0.07
+      ],
+      "binding": {
+        "source": "key",
+        "code": 3
+      },
+      "activation": "hold",
+      "visible": true,
+      "enabled": true,
+      "opacity": 0.6
+    },
+    {
+      "id": "crouch",
+      "type": "tap",
+      "label": "Crouch",
+      "position": [
+        0.85,
+        0.92
+      ],
+      "size": [
+        0.07,
+        0.07
+      ],
+      "binding": {
+        "source": "key",
+        "code": 46
+      },
+      "activation": "hold",
+      "visible": true,
+      "enabled": true,
+      "opacity": 0.6
+    },
+    {
+      "id": "reload",
+      "type": "tap",
+      "label": "Reload",
+      "position": [
+        0.79,
+        0.93
+      ],
+      "size": [
+        0.07,
+        0.07
+      ],
+      "binding": {
+        "source": "key",
+        "code": 19
+      },
+      "activation": "hold",
+      "visible": true,
+      "enabled": true,
+      "opacity": 0.6
+    },
+    {
+      "id": "camera",
+      "type": "aim",
+      "label": "Aim / Camera",
+      "position": [
+        0.75,
+        0.5
+      ],
+      "size": [
+        0.46,
+        0.88
+      ],
+      "binding": {
+        "source": "mouse",
+        "code": 273
+      },
+      "activation": "toggle",
+      "visible": true,
+      "enabled": true,
+      "opacity": 0.5
+    }
+  ],
+  "active_scheme": "default",
+  "schemes": [
+    {
+      "id": "default",
+      "name": "Default",
+      "controls": [
+        {
+          "id": "movement",
+          "type": "dpad",
+          "label": "Movement",
+          "position": [
+            0.19,
+            0.685
+          ],
+          "size": [
+            0.28049,
+            0.28049
+          ],
+          "binding": {},
+          "activation": "hold",
+          "visible": true,
+          "enabled": true,
+          "opacity": 0.5,
+          "config": {
+            "keys": {
+              "up": 17,
+              "left": 30,
+              "down": 31,
+              "right": 32
+            },
+            "radius": 0.14024487,
+            "diagonal_normalize": true
+          }
+        },
+        {
+          "id": "sprint",
+          "type": "tap",
+          "label": "Sprint",
+          "position": [
+            0.915,
+            0.13
+          ],
+          "size": [
+            0.07,
+            0.07
+          ],
+          "binding": {
+            "source": "key",
+            "code": 42
+          },
+          "activation": "hold",
+          "visible": true,
+          "enabled": true,
+          "opacity": 0.6
+        },
+        {
+          "id": "action_11",
+          "type": "tap",
+          "label": "Action 11",
+          "position": [
+            0.475,
+            0.29
+          ],
+          "size": [
+            0.07,
+            0.07
+          ],
+          "binding": {
+            "source": "key",
+            "code": 16
+          },
+          "activation": "hold",
+          "visible": true,
+          "enabled": true,
+          "opacity": 0.6
+        },
+        {
+          "id": "action_12",
+          "type": "tap",
+          "label": "Action 12",
+          "position": [
+            0.545,
+            0.29
+          ],
+          "size": [
+            0.07,
+            0.07
+          ],
+          "binding": {
+            "source": "key",
+            "code": 18
+          },
+          "activation": "hold",
+          "visible": true,
+          "enabled": true,
+          "opacity": 0.6
+        },
+        {
+          "id": "aim",
+          "type": "tap",
+          "label": "Aim",
+          "position": [
+            0.965,
+            0.525
+          ],
+          "size": [
+            0.07,
+            0.07
+          ],
+          "binding": {
+            "source": "mouse",
+            "code": 273
+          },
+          "activation": "hold",
+          "visible": true,
+          "enabled": true,
+          "opacity": 0.6
+        },
+        {
+          "id": "jump",
+          "type": "tap",
+          "label": "Jump",
+          "position": [
+            0.955,
+            0.725
+          ],
+          "size": [
+            0.07,
+            0.07
+          ],
+          "binding": {
+            "source": "key",
+            "code": 57
+          },
+          "activation": "hold",
+          "visible": true,
+          "enabled": true,
+          "opacity": 0.6
+        },
+        {
+          "id": "interact",
+          "type": "tap",
+          "label": "Interact",
+          "position": [
+            0.34,
+            0.75
+          ],
+          "size": [
+            0.07,
+            0.07
+          ],
+          "binding": {
+            "source": "key",
+            "code": 33
+          },
+          "activation": "hold",
+          "visible": true,
+          "enabled": true,
+          "opacity": 0.6
+        },
+        {
+          "id": "fire",
+          "type": "tap",
+          "label": "Fire",
+          "position": [
+            0.86,
+            0.76
+          ],
+          "size": [
+            0.07,
+            0.07
+          ],
+          "binding": {
+            "source": "mouse",
+            "code": 272
+          },
+          "activation": "hold",
+          "visible": true,
+          "enabled": true,
+          "opacity": 0.6
+        },
+        {
+          "id": "action_8",
+          "type": "tap",
+          "label": "Action 8",
+          "position": [
+            0.425,
+            0.895
+          ],
+          "size": [
+            0.07,
+            0.07
+          ],
+          "binding": {
+            "source": "key",
+            "code": 2
+          },
+          "activation": "hold",
+          "visible": true,
+          "enabled": true,
+          "opacity": 0.6
+        },
+        {
+          "id": "action_10",
+          "type": "tap",
+          "label": "Action 10",
+          "position": [
+            0.065,
+            0.905
+          ],
+          "size": [
+            0.07,
+            0.07
+          ],
+          "binding": {
+            "source": "key",
+            "code": 45
+          },
+          "activation": "hold",
+          "visible": true,
+          "enabled": true,
+          "opacity": 0.6
+        },
+        {
+          "id": "action_9",
+          "type": "tap",
+          "label": "Action 9",
+          "position": [
+            0.545,
+            0.905
+          ],
+          "size": [
+            0.07,
+            0.07
+          ],
+          "binding": {
+            "source": "key",
+            "code": 3
+          },
+          "activation": "hold",
+          "visible": true,
+          "enabled": true,
+          "opacity": 0.6
+        },
+        {
+          "id": "crouch",
+          "type": "tap",
+          "label": "Crouch",
+          "position": [
+            0.85,
+            0.92
+          ],
+          "size": [
+            0.07,
+            0.07
+          ],
+          "binding": {
+            "source": "key",
+            "code": 46
+          },
+          "activation": "hold",
+          "visible": true,
+          "enabled": true,
+          "opacity": 0.6
+        },
+        {
+          "id": "reload",
+          "type": "tap",
+          "label": "Reload",
+          "position": [
+            0.79,
+            0.93
+          ],
+          "size": [
+            0.07,
+            0.07
+          ],
+          "binding": {
+            "source": "key",
+            "code": 19
+          },
+          "activation": "hold",
+          "visible": true,
+          "enabled": true,
+          "opacity": 0.6
+        },
+        {
+          "id": "camera",
+          "type": "aim",
+          "label": "Aim / Camera",
+          "position": [
+            0.75,
+            0.5
+          ],
+          "size": [
+            0.46,
+            0.88
+          ],
+          "binding": {
+            "source": "mouse",
+            "code": 273
+          },
+          "activation": "toggle",
+          "visible": true,
+          "enabled": true,
+          "opacity": 0.5
+        }
+      ]
+    }
+  ],
+  "game_package": ""
 }

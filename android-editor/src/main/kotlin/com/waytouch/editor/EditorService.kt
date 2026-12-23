@@ -17,6 +17,7 @@ import android.graphics.RadialGradient
 import android.graphics.Point
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.hardware.input.InputManager
 import android.os.Build
 import android.os.Handler
 import android.os.SystemClock
@@ -73,8 +74,6 @@ class EditorService : Service(), LayoutEditorCallbacks {
     @Volatile private var testingGame = false
     private var testRestoreRunnable: Runnable? = null
     private var notificationManager: NotificationManager? = null
-    private var cursorView: CursorOverlayView? = null
-    private var cursorWindowParams: WindowManager.LayoutParams? = null
     @Volatile private var cursorServerRunning = false
     @Volatile private var cursorServerStarting = false
     @Volatile private var cursorServerSocket: java.net.ServerSocket? = null
@@ -85,6 +84,31 @@ class EditorService : Service(), LayoutEditorCallbacks {
     private val cursorClients = ConcurrentHashMap.newKeySet<Socket>()
     @Volatile private var serviceDestroyed = false
     @Volatile private var ipcToken: String? = null
+    // One passive, non-touchable overlay surface carries BOTH the in-game
+    // controls overlay and the custom cursor. A single TYPE_APPLICATION_OVERLAY
+    // window keeps Android's combined obscuring opacity equal to that window's
+    // LayoutParams.alpha, which is kept <= getMaximumObscuringOpacityForTouch().
+    private var passiveOverlayView: ControlOverlayView? = null
+    private var passiveOverlayParams: WindowManager.LayoutParams? = null
+    private var passiveOverlayAttached = false
+    private var lastLoggedOverlayAlpha = -1f
+    @Volatile private var controlOverlayDesired = false
+    @Volatile private var controlOverlayOpacity = 0.6f
+    @Volatile private var lastOverlayRevision = -1L
+    @Volatile private var overlayPollInFlight = false
+    private var overlayPollHandler: Handler? = null
+    private val overlayExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "waytouch-overlay-poll").apply { isDaemon = true }
+    }
+    private val overlayPollRunnable = object : Runnable {
+        override fun run() {
+            pollOverlayOnce()
+            // Re-evaluates permission loss, low-memory detach and cursor fade
+            // completion even when the Android server is offline.
+            refreshPassiveOverlayState()
+            if (!serviceDestroyed) overlayPollHandler?.postDelayed(this, OVERLAY_POLL_MS)
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -92,6 +116,7 @@ class EditorService : Service(), LayoutEditorCallbacks {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         notificationManager = getSystemService(NotificationManager::class.java)
         startCursorServer()
+        startOverlayPolling()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             notificationManager?.createNotificationChannel(NotificationChannel(
                 CHANNEL_ID, getString(R.string.notification_channel_name), NotificationManager.IMPORTANCE_LOW
@@ -136,8 +161,10 @@ class EditorService : Service(), LayoutEditorCallbacks {
         if (level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
             level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
         ) {
-            // The custom cursor is transient. Drop its graphics window first;
-            // the next cursor SHOW recreates it without restarting the service.
+            // The merged overlay (controls + cursor) is a transient window.
+            // Drop it first; the next poll/cursor update reattaches it without
+            // restarting the service.
+            detachPassiveOverlay()
             mainHandler.post {
                 if (!serviceDestroyed) removeCursorImmediately()
             }
@@ -162,11 +189,24 @@ class EditorService : Service(), LayoutEditorCallbacks {
         cursorClients.clear()
         cursorExecutor?.shutdownNow()
         cursorExecutor = null
+        overlayPollHandler?.removeCallbacks(overlayPollRunnable)
+        overlayExecutor.shutdownNow()
+        removeCursorImmediately()
+        detachPassiveOverlay()
         hideEditor(updateNotification = false)
         try { cursorServerSocket?.close() } catch (_: Exception) {}
         cursorServerSocket = null
-        removeCursorImmediately()
         super.onDestroy()
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (serviceDestroyed) return
+        mainHandler.post {
+            if (serviceDestroyed) return@post
+            passiveOverlayView?.invalidate()
+            refreshPassiveOverlayState()
+        }
     }
 
     private fun startCursorServer() {
@@ -412,116 +452,32 @@ class EditorService : Service(), LayoutEditorCallbacks {
     }
 
     /**
-     * Small non-touchable cursor window. A full-screen overlay is unnecessary
-     * for a cursor and can interfere with game touch delivery / overlay checks.
-     * Only this bounded rectangle is placed above the foreground application.
+     * 2.4.0: the cursor is drawn by the same full-screen passive overlay window
+     * as the controls (no second TYPE_APPLICATION_OVERLAY window, so the
+     * combined obscuring opacity is simply that window's alpha).
      */
-    @Suppress("DEPRECATION")
     private fun showCursor(x: Float, y: Float, style: String, size: Float, color: Int): Boolean {
-        val wm = windowManager ?: return false
-        val view = cursorView ?: CursorOverlayView(this) { finishedView ->
-            detachCursorAfterFade(finishedView)
-        }.also { cursorView = it }
-        val displaySize = android.graphics.Point().also { wm.defaultDisplay.getRealSize(it) }
-        val density = resources.displayMetrics.density
-        // The pointer style extends farther than the crosshair; reserve enough
-        // local canvas space for every supported cursor size plus its halo.
-        val sidePx = (max(64f, size * 2f + 16f) * density + 0.5f)
-            .toInt()
-            .coerceAtLeast(48)
-        val windowX = (x.coerceIn(0f, 1f) * (displaySize.x - 1).coerceAtLeast(1) - sidePx / 2f).toInt()
-        val windowY = (y.coerceIn(0f, 1f) * (displaySize.y - 1).coerceAtLeast(1) - sidePx / 2f).toInt()
-
-        if (!view.isAttachedToWindow) {
-            val params = WindowManager.LayoutParams(
-                sidePx,
-                sidePx,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-                PixelFormat.TRANSLUCENT
-            ).apply {
-                gravity = Gravity.TOP or Gravity.START
-                this.x = windowX
-                this.y = windowY
-                alpha = 0.8f
-                if (Build.VERSION.SDK_INT >= 28) {
-                    layoutInDisplayCutoutMode =
-                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                }
-                title = getString(R.string.cursor_window_title)
-            }
-
-            try {
-                wm.addView(view, params)
-                cursorWindowParams = params
-            } catch (failure: Exception) {
-                Log.e(TAG, "Cursor overlay attach failed", failure)
-                if (cursorView === view) cursorView = null
-                cursorWindowParams = null
-                return false
-            }
-        } else {
-            val params = cursorWindowParams ?: return false
-            val layoutChanged = params.x != windowX || params.y != windowY ||
-                params.width != sidePx || params.height != sidePx
-            if (layoutChanged) {
-                params.x = windowX
-                params.y = windowY
-                params.width = sidePx
-                params.height = sidePx
-                try {
-                    wm.updateViewLayout(view, params)
-                } catch (failure: Exception) {
-                    Log.e(TAG, "Cursor overlay position update failed", failure)
-                    removeCursorImmediately()
-                    return false
-                }
-            }
+        if (!Settings.canDrawOverlays(this)) {
+            Log.w(TAG, "Cursor overlay rejected: SYSTEM_ALERT_WINDOW permission missing")
+            return false
         }
-
-        // The view is only cursor-sized, so its local drawing target is always
-        // the center; only the small WindowManager window follows screen x/y.
-        view.setTarget(0.5f, 0.5f, style, size, color)
+        val view = ensurePassiveOverlayView()
+        view.setCursorTarget(x, y, style, size, color)
+        refreshPassiveOverlayState()
         return true
     }
 
-    /** Fade out, then detach. A new SHOW during the fade cancels the removal. */
+    /** Fade out; the window detaches once the fade completes if controls are hidden. */
     private fun removeCursor() {
-        cursorView?.hide()
-    }
-
-    /** WindowManager ownership stays in the Service, never in the drawing View. */
-    private fun detachCursorAfterFade(view: CursorOverlayView) {
-        if (cursorView !== view) return
-        try {
-            if (view.isAttachedToWindow) windowManager?.removeView(view)
-        } catch (failure: Exception) {
-            Log.w(TAG, "Cursor overlay fade detach failed", failure)
-        } finally {
-            if (cursorView === view) {
-                cursorView = null
-                cursorWindowParams = null
-            }
-        }
+        passiveOverlayView?.hideCursor()
+        refreshPassiveOverlayState()
     }
 
     /** Service shutdown is different from a protocol HIDE: detach synchronously. */
     private fun removeCursorImmediately() {
-        val view = cursorView
-        cursorView = null
-        cursorWindowParams = null
-        if (view == null) return
-        view.detachImmediately()
-        try {
-            if (view.isAttachedToWindow) windowManager?.removeViewImmediate(view)
-        } catch (failure: Exception) {
-            Log.w(TAG, "Cursor overlay immediate detach failed", failure)
-        }
+        passiveOverlayView?.detachCursorImmediately()
+        refreshPassiveOverlayState()
     }
-
 
     private fun servicePending(action: String, request: Int): PendingIntent {
         val intent = Intent(this, EditorService::class.java).setAction(action)
@@ -569,6 +525,7 @@ class EditorService : Service(), LayoutEditorCallbacks {
     }
 
     private fun showEditor() {
+        refreshPassiveOverlayState()
         Log.i(
             TAG,
             "Open requested; attached=" + overlayAttached +
@@ -649,6 +606,9 @@ class EditorService : Service(), LayoutEditorCallbacks {
             windowManager?.addView(view, params)
             editorView = view
             overlayAttached = true
+            // The passive controls + cursor overlay must never sit above the
+            // full-screen editor; detach it while editing.
+            refreshPassiveOverlayState()
             Log.i(TAG, "Overlay window attached: " + view.width + "x" + view.height)
             refreshNotification()
         } catch (failure: Exception) {
@@ -727,6 +687,237 @@ class EditorService : Service(), LayoutEditorCallbacks {
         editorView = null
         overlayAttached = false
         if (updateNotification) refreshNotification()
+        refreshPassiveOverlayState()
+    }
+
+    // ------------------------------------------------------------------
+    // Passive in-game controls overlay (controls + cursor, one window)
+    // ------------------------------------------------------------------
+
+    private data class OverlayEnvelope(val revision: Long, val overlay: JSONObject)
+
+    private fun startOverlayPolling() {
+        if (overlayPollHandler == null) {
+            overlayPollHandler = Handler(Looper.getMainLooper())
+        }
+        overlayPollHandler?.removeCallbacks(overlayPollRunnable)
+        overlayPollHandler?.postDelayed(overlayPollRunnable, OVERLAY_POLL_MS)
+    }
+
+    private fun pollOverlayOnce() {
+        if (serviceDestroyed || overlayPollInFlight) return
+        overlayPollInFlight = true
+        try {
+            overlayExecutor.execute {
+                val envelope = fetchOverlay()
+                mainHandler.post {
+                    overlayPollInFlight = false
+                    if (!serviceDestroyed && envelope != null) applyOverlayEnvelope(envelope)
+                }
+            }
+        } catch (_: RejectedExecutionException) {
+            overlayPollInFlight = false
+        }
+    }
+
+    private fun fetchOverlay(): OverlayEnvelope? {
+        return try {
+            Socket().use { socket ->
+                socket.connect(InetSocketAddress("127.0.0.1", CONFIG_PORT), 500)
+                socket.soTimeout = 500
+                val writer = socket.getOutputStream().bufferedWriter(Charsets.UTF_8)
+                val input = BufferedInputStream(socket.getInputStream(), 16 * 1024)
+                val token = ipcToken ?: return null
+                writer.write("AUTH " + token + "\n")
+                writer.flush()
+                if (readEditorBoundedLine(input, 80) != "OK AUTH") return null
+                writer.write("OVERLAY_GET\n")
+                writer.flush()
+                val line = readEditorBoundedLine(input, 512 * 1024) ?: return null
+                if (line == "NONE" || line.startsWith("ERR")) return null
+                val envelope = JSONObject(line)
+                val revision = envelope.getLong("revision")
+                require(revision > 0L) { "invalid overlay revision" }
+                OverlayEnvelope(revision, envelope.getJSONObject("overlay"))
+            }
+        } catch (_: Exception) {
+            // Android server or ADB forward offline: keep the last overlay.
+            null
+        }
+    }
+
+    private fun ensurePassiveOverlayView(): ControlOverlayView {
+        return passiveOverlayView ?: ControlOverlayView(this).also { view ->
+            view.setOnCursorFadeComplete { refreshPassiveOverlayState() }
+            passiveOverlayView = view
+        }
+    }
+
+    /**
+     * Maximum combined obscuring opacity allowed for touch pass-through.
+     * Android 12+ (API 31) exposes the policy value through public InputManager;
+     * older releases do not have untrusted-touch occlusion filtering.
+     */
+    private fun maximumObscuringOpacity(): Float {
+        return try {
+            if (Build.VERSION.SDK_INT >= 31) {
+                val inputManager = getSystemService(InputManager::class.java)
+                val limit = inputManager?.maximumObscuringOpacityForTouch
+                    ?: DEFAULT_MAX_OBSCURING_OPACITY
+                if (limit.isFinite() && limit > 0f) limit.coerceAtMost(1f)
+                else DEFAULT_MAX_OBSCURING_OPACITY
+            } else {
+                1f
+            }
+        } catch (_: Exception) {
+            DEFAULT_MAX_OBSCURING_OPACITY
+        }
+    }
+
+    private fun applyOverlayEnvelope(envelope: OverlayEnvelope) {
+        if (envelope.revision == lastOverlayRevision) {
+            refreshPassiveOverlayState()
+            return
+        }
+        lastOverlayRevision = envelope.revision
+        val overlay = envelope.overlay
+        if (serviceDestroyed) return
+        val view = ensurePassiveOverlayView()
+        view.setPayload(overlay)
+        controlOverlayDesired = overlay.optBoolean("show", false)
+        controlOverlayOpacity = overlay.optDouble("opacity", 0.6).toFloat().coerceIn(0.05f, 1f)
+        refreshPassiveOverlayState()
+    }
+
+    /**
+     * Single coordinator for the merged passive overlay window.
+     *
+     * Window alpha is `min(InputManager.getMaximumObscuringOpacityForTouch(),
+     * max(controlOpacity, cursorActive ? 1 : 0))`. Because there is exactly one
+     * overlay window for this UID, Android's combined obscuring opacity is that
+     * same value. Per-element visual opacity is compensated in the view
+     * (controlElementAlpha = controlOpacity / windowAlpha), so the controls and
+     * the cursor keep independent appearance without stacking windows.
+     */
+    private fun refreshPassiveOverlayState() {
+        if (serviceDestroyed) {
+            detachPassiveOverlay()
+            return
+        }
+        val view = passiveOverlayView
+        val permission = Settings.canDrawOverlays(this)
+        val editorOpen = overlayAttached
+        val cursorActive = view?.cursorNeedsWindow() == true
+        val controlsActive = view != null && controlOverlayDesired
+        val allowed = permission && !editorOpen && (controlsActive || cursorActive)
+        if (view == null) {
+            if (passiveOverlayAttached) detachPassiveOverlay()
+            return
+        }
+        if (!allowed) {
+            if (passiveOverlayAttached) detachPassiveOverlay()
+            // Keep the view presentation ready for the next safe attach.
+            view.setPresentation(false, 0f)
+            return
+        }
+        val windowAlpha = computePassiveWindowAlpha(controlsActive, cursorActive)
+        val elementAlpha = if (controlsActive && windowAlpha > 0.001f) {
+            (controlOverlayOpacity / windowAlpha).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        view.setPresentation(controlsActive, elementAlpha)
+        if (!passiveOverlayAttached) {
+            attachPassiveOverlay(view, windowAlpha)
+        } else {
+            updatePassiveOverlayAlpha(view, windowAlpha)
+        }
+    }
+
+    private fun computePassiveWindowAlpha(controlsActive: Boolean, cursorActive: Boolean): Float {
+        val maximum = maximumObscuringOpacity()
+        val desired = max(
+            if (controlsActive) controlOverlayOpacity.coerceIn(0f, 1f) else 0f,
+            if (cursorActive) 1f else 0f
+        )
+        return min(maximum, desired).coerceIn(min(0.01f, maximum), maximum)
+    }
+
+    private fun createPassiveOverlayParams(initialAlpha: Float): WindowManager.LayoutParams {
+        return WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_FULLSCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            title = "WayTouch Controls Overlay"
+            alpha = initialAlpha
+            if (Build.VERSION.SDK_INT >= 28) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+            if (Build.VERSION.SDK_INT >= 30) {
+                fitInsetsTypes = 0
+            }
+        }
+    }
+
+    private fun attachPassiveOverlay(view: ControlOverlayView, windowAlpha: Float) {
+        val params = createPassiveOverlayParams(windowAlpha)
+        try {
+            windowManager?.addView(view, params)
+            passiveOverlayParams = params
+            passiveOverlayAttached = true
+            lastLoggedOverlayAlpha = windowAlpha
+            Log.i(
+                TAG,
+                "Passive overlay attached windowAlpha=$windowAlpha maxObscuring=" + maximumObscuringOpacity()
+            )
+        } catch (failure: Exception) {
+            passiveOverlayParams = null
+            passiveOverlayAttached = false
+            Log.e(TAG, "Passive overlay attach failed", failure)
+        }
+    }
+
+    private fun updatePassiveOverlayAlpha(view: ControlOverlayView, windowAlpha: Float) {
+        val params = passiveOverlayParams ?: return
+        if (abs(params.alpha - windowAlpha) < 0.001f) return
+        params.alpha = windowAlpha
+        try {
+            // Update the existing window layout (LayoutParams.alpha), never only
+            // the View alpha: Android's occlusion check reads the window alpha.
+            windowManager?.updateViewLayout(view, params)
+            if (abs(lastLoggedOverlayAlpha - windowAlpha) >= 0.005f) {
+                lastLoggedOverlayAlpha = windowAlpha
+                Log.i(TAG, "Passive overlay window alpha updated=$windowAlpha")
+            }
+        } catch (failure: Exception) {
+            Log.w(TAG, "Passive overlay alpha update failed", failure)
+            detachPassiveOverlay()
+        }
+    }
+
+    private fun detachPassiveOverlay() {
+        if (!passiveOverlayAttached) return
+        val view = passiveOverlayView
+        if (view != null) {
+            try {
+                windowManager?.removeView(view)
+            } catch (failure: Exception) {
+                Log.w(TAG, "Passive overlay detach failed", failure)
+            }
+        }
+        passiveOverlayAttached = false
+        passiveOverlayParams = null
+        lastLoggedOverlayAlpha = -1f
+        Log.i(TAG, "Passive overlay detached")
     }
 
     private fun fetchLayout(): LoadedLayout? {
@@ -823,6 +1014,9 @@ class EditorService : Service(), LayoutEditorCallbacks {
         private const val NOTIFICATION_ID = 27184
         private const val CONFIG_PORT = 27184
         private const val CURSOR_PORT = 27185
+        private const val OVERLAY_POLL_MS = 1000L
+        // Fallback only; Android 12+ is queried via InputManager at runtime.
+        private const val DEFAULT_MAX_OBSCURING_OPACITY = 0.8f
         private const val TAG = "WayTouchEditor"
     }
 }

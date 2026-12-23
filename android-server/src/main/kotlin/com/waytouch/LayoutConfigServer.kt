@@ -27,7 +27,9 @@ internal object LayoutConfigServer {
     private const val PORT = 27184
     private const val MAX_LINE_BYTES = 1024 * 1024
     private val stateFile = File("/data/local/tmp/waytouch-layout.json")
+    private val overlayFile = File("/data/local/tmp/waytouch-overlay.json")
     private val stateLock = Any()
+    private val overlayLock = Any()
     private val clients = ThreadPoolExecutor(
         4, 4, 30L, TimeUnit.SECONDS, ArrayBlockingQueue(8),
         ThreadPoolExecutor.AbortPolicy()
@@ -35,11 +37,17 @@ internal object LayoutConfigServer {
 
     private data class LayoutState(val revision: Long, val layout: String)
 
+    private data class OverlayState(val revision: Long, val payload: String)
+
     @Volatile
     private var currentState: LayoutState? = null
 
+    @Volatile
+    private var overlayState: OverlayState? = null
+
     fun start() {
         currentState = loadFromDisk()
+        overlayState = loadOverlayFromDisk()
         thread(name = "waytouch-layout-config", isDaemon = true) {
             try {
                 // Use IPv4 loopback: Android may otherwise choose ::1 while the
@@ -107,6 +115,15 @@ internal object LayoutConfigServer {
                             line.startsWith("SET ") -> applyAndroidEdit(line)
                             line.startsWith("SYNC ") -> applyLinuxSync(line)
                             line.startsWith("SEED ") -> seedInitialLayout(line)
+                            line.startsWith("OVERLAY ") -> applyOverlay(line)
+                            line == "OVERLAY_GET" -> {
+                                val state = overlayState
+                                if (state == null) "NONE"
+                                else JSONObject()
+                                    .put("revision", state.revision)
+                                    .put("overlay", JSONObject(state.payload))
+                                    .toString()
+                            }
                             else -> "ERR unknown command"
                         }
                     } catch (error: Exception) {
@@ -293,6 +310,121 @@ internal object LayoutConfigServer {
                     if (moved) "preserved_as=" + backup.absolutePath else "backup_failed"
             )
             null
+        }
+    }
+
+    /** Monotonic overlay publication from the Linux host (see docs/PROTOCOL.md). */
+    private fun applyOverlay(line: String): String = synchronized(overlayLock) {
+        val first = line.indexOf(' ', 8)
+        require(first > 8 && first < line.lastIndex) { "OVERLAY requires revision and JSON" }
+        val revision = line.substring(8, first).toLong()
+        require(revision > 0L) { "overlay revision must be positive" }
+        val normalized = normalizeOverlay(line.substring(first + 1))
+        val current = overlayState
+        if (current != null && revision <= current.revision) {
+            return@synchronized if (revision == current.revision && normalized == current.payload) {
+                "OK " + current.revision
+            } else {
+                "CONFLICT " + current.revision
+            }
+        }
+        val next = OverlayState(revision, normalized)
+        persistOverlay(next)
+        overlayState = next
+        println("WTCH_OVERLAY_UPDATED revision=$revision")
+        "OK $revision"
+    }
+
+    private fun normalizeOverlay(raw: String): String {
+        require(raw.toByteArray(Charsets.UTF_8).size <= MAX_LINE_BYTES) { "overlay payload too large" }
+        val root = JSONObject(raw)
+        val allowedRoot = setOf("show", "opacity", "enabled", "controls")
+        for (key in root.keys()) {
+            require(key in allowedRoot) { "unknown overlay field $key" }
+        }
+        require(root.has("show") && root.has("opacity") && root.has("controls")) {
+            "overlay requires show, opacity and controls"
+        }
+        val show = root.getBoolean("show")
+        val opacity = root.getDouble("opacity")
+        require(opacity.isFinite() && opacity in 0.0..1.0) { "overlay opacity must be in [0, 1]" }
+        val enabled = root.optBoolean("enabled", true)
+        val controls = root.getJSONArray("controls")
+        require(controls.length() <= 64) { "overlay supports at most 64 controls" }
+        val knownTypes = setOf("tap", "repeat_tap", "dpad", "aim", "swipe", "zoom", "macro", "multi_action")
+        val seen = HashSet<String>()
+        val cleanControls = JSONArray()
+        for (index in 0 until controls.length()) {
+            val item = controls.getJSONObject(index)
+            val id = item.getString("id").trim()
+            require(id.isNotEmpty() && id.codePointCount(0, id.length) <= 40 && seen.add(id)) {
+                "overlay control ids must be unique, non-empty and at most 40 characters"
+            }
+            val type = item.optString("type", "tap")
+            require(type in knownTypes) { "unsupported overlay control type '$type'" }
+            val label = item.optString("label", id).take(60)
+            val x = item.getDouble("x")
+            val y = item.getDouble("y")
+            require(x.isFinite() && y.isFinite() && x in 0.0..1.0 && y in 0.0..1.0) {
+                "overlay control position must be normalized to [0, 1]"
+            }
+            val w = item.optDouble("w", 0.07)
+            val h = item.optDouble("h", 0.07)
+            require(w.isFinite() && h.isFinite() && w > 0.0 && h > 0.0 && w <= 1.0 && h <= 1.0) {
+                "overlay control size is invalid"
+            }
+            val key = item.optString("key", "").take(24)
+            val activation = item.optString("activation", "hold")
+            require(activation in setOf("hold", "toggle", "pulse")) { "invalid overlay activation '$activation'" }
+            val visible = item.optBoolean("visible", true)
+            val controlEnabled = item.optBoolean("enabled", true)
+            val clean = JSONObject()
+                .put("id", id).put("type", type).put("label", label)
+                .put("x", x).put("y", y).put("w", w).put("h", h)
+                .put("key", key).put("activation", activation)
+                .put("visible", visible).put("enabled", controlEnabled)
+            if (item.has("radius")) {
+                val radius = item.getDouble("radius")
+                require(radius.isFinite() && radius in 0.001..0.5) { "overlay control radius is invalid" }
+                clean.put("radius", radius)
+            }
+            cleanControls.put(clean)
+        }
+        return JSONObject()
+            .put("show", show).put("opacity", opacity)
+            .put("enabled", enabled).put("controls", cleanControls)
+            .toString()
+    }
+
+    private fun loadOverlayFromDisk(): OverlayState? {
+        if (!overlayFile.isFile) return null
+        return try {
+            val root = JSONObject(overlayFile.readText(Charsets.UTF_8))
+            val revision = root.getLong("revision")
+            require(revision > 0L) { "saved overlay revision is invalid" }
+            OverlayState(revision, normalizeOverlay(root.getJSONObject("overlay").toString()))
+        } catch (error: Exception) {
+            System.err.println("WTCH saved overlay state is corrupt: $error")
+            null
+        }
+    }
+
+    private fun persistOverlay(state: OverlayState) {
+        val parent = overlayFile.parentFile ?: error("invalid overlay state path")
+        check(parent.exists() || parent.mkdirs()) { "cannot create overlay state directory" }
+        val envelope = JSONObject()
+            .put("revision", state.revision)
+            .put("overlay", JSONObject(state.payload))
+            .toString()
+        val temp = File.createTempFile(overlayFile.name + ".", ".tmp", parent)
+        try {
+            FileOutputStream(temp).use { stream ->
+                stream.write(envelope.toByteArray(Charsets.UTF_8))
+                stream.fd.sync()
+            }
+            Os.rename(temp.absolutePath, overlayFile.absolutePath)
+        } finally {
+            if (temp.exists()) temp.delete()
         }
     }
 

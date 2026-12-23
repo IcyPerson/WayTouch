@@ -27,7 +27,7 @@ service_source = "\n".join(
     for name in (
         "EditorService.kt",
         "LayoutEditorView.kt",
-        "CursorOverlayView.kt",
+        "ControlOverlayView.kt",
         "EditorModels.kt",
     )
 )
@@ -66,14 +66,16 @@ assert "readBoundedLine(input, 1024 * 1024)" in (ROOT / "android-editor/src/main
 assert "WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE" in service_source
 assert "WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE" in service_source
 assert "WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS" in service_source
-assert "val sidePx =" in service_source
-assert """WindowManager.LayoutParams(
-                sidePx,
-                sidePx,""" in service_source
-assert "view.setTarget(0.5f, 0.5f, style, size, color)" in service_source
+# 2.4.0 merged overlay: cursor and controls share ONE passive overlay window
+# whose LayoutParams.alpha is kept within Android's obscuring-opacity policy.
+assert "view.setCursorTarget(x, y, style, size, color)" in service_source
 assert "postInvalidateOnAnimation(left, top, right, bottom)" in service_source
 assert "updateViewLayout(view, params)" in service_source
-assert "cursorWindowParams" in service_source
+assert "params.alpha = windowAlpha" in service_source
+assert "maximumObscuringOpacityForTouch" in service_source
+assert "private fun computePassiveWindowAlpha" in service_source
+assert "private fun refreshPassiveOverlayState()" in service_source
+assert "cursorWindowParams" not in service_source
 assert "ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW" in service_source
 assert "Android low-memory callback received" in service_source
 # Health probes must not consume the persistent controller's exclusive slot.
@@ -92,7 +94,7 @@ assert "redoHistory.clear()" in service_source
 assert "override fun testEditorInGame()" in service_source
 assert "override fun finishEditor(save: Boolean, layoutJson: String)" in service_source
 assert "private fun saveLayout(layoutJson: String): Long?" in service_source
-assert "private fun detachCursorAfterFade(view: CursorOverlayView)" in service_source
+assert "private fun detachPassiveOverlay()" in service_source
 assert "mainHandler.postDelayed(restore, 5_000L)" in service_source
 assert "testRestoreRunnable?.let(mainHandler::removeCallbacks)" in service_source
 assert "createEditorLayoutParams()" in service_source

@@ -2,6 +2,100 @@
 
 All notable user-facing and reliability changes will be recorded here.
 
+## 2.4.0 — Overlay reliability, latency instrumentation & calibration
+
+### Overlay correctness (P0)
+- Fixed the 2.3.0 touch-pass-through defect: the passive overlay previously capped `view.alpha` while leaving `LayoutParams.alpha` at 1.0, and the custom cursor was a second `TYPE_APPLICATION_OVERLAY` window at alpha 0.8 (combined obscuring opacity 1.0 in Android's untrusted-touch filter).
+- Merged the controls overlay and the custom cursor into **one** full-screen passive overlay (`ControlOverlayView`); removed `CursorOverlayView` and its window. Combined obscuring opacity now equals the single window's `LayoutParams.alpha`.
+- Window alpha is `min(InputManager.getMaximumObscuringOpacityForTouch(), max(controlOpacity, cursorActive ? 1 : 0))` (API 31+ public API; fallback 0.8, 1.0 below API 31). Controls keep their requested visual opacity through `controlElementAlpha = opacity / windowAlpha`. Opacity changes call `updateViewLayout` with the new `params.alpha` — never `view.alpha`.
+- Fixed overlay hiding while the full-screen editor is open (refresh now happens after `overlayAttached = true` and on `hideEditor`). `refreshPassiveOverlayState()` is the single lifecycle coordinator for permission loss (re-checked every 1 s poll), low-memory detach/re-attach, cursor fade completion, service restart and display changes.
+- Cursor movement invalidates only its dirty rectangle; controls redraw only on payload/presentation/size changes. No new allocations in the Rust mouse path.
+- Added `scripts/validate-waydroid.sh` (device gate: window flags, `alpha=`, no legacy cursor window, logcat `Untrusted touch due to occlusion`, foreground check, manual checklist) and `scripts/test-overlay-contracts.py` (source invariants + opacity policy matrix).
+
+### End-to-end latency instrumentation (P0)
+- Host now reports per-stage latency every 5 s in `TOUCH_STATS`: `capture` (evdev timestamp → handler), `mapping` (handler → enqueue), `queue` (enqueue → worker write), `transport` (write → touch ACK), `total` (evdev → ACK), each with p50/p95/p99/max, plus existing drop/coalesce counters.
+- Documented clock domains, ACK semantics (dispatch, not GPU present) and the nine required device scenarios in `docs/LATENCY.md`. Desktop parses the stage fields into the latency summary; `scripts/latency-report.py` summarises host logs per scenario (JSON/markdown).
+- Note: these are instrumentation + unit/loopback checks; physical end-to-end numbers require the device run and are Not Tested here.
+
+### Calibration, Free Fire workflow & live capture (P1)
+- New **Calibrate** dialog in the Controls Editor: guided Free Fire steps, `Sync display from Android` (reads the layout channel's `DISPLAY` command and adopts width/height/rotation), one-shot capture, live screen toggle. Backend `syncDisplayFromAndroid()`.
+- Live screen preview: adaptive 1.5× backoff on ADB/screencap failure (capped at 5 s, reset on success), configurable base interval 0.8–3.0 s, stale-frame dropping and watchdog retained.
+- Game detection: verified manual override is preserved for the same foreground package; added tests for display sync, stage parsing, backoff and override.
+
+### UI & runtime hygiene
+- Clean `WayTouchBackend.shutdown()` (stops timers, kills/waits background adb processes) wired to `aboutToQuit` and `stopForQuit`; editor-closing no longer starts ADB polling when periodic probing is disabled.
+- Persian catalog regenerated: 627 finished messages.
+- Version 2.4.0 (Cargo, Cargo.lock, Android editor manifest versionCode 7).
+
+### Compatibility
+- WTCH v2, WTM3, IPC authentication, layout JSON and profile schema 2 unchanged. 141 Rust tests, all Python/QML/i18n/contract tests and the full build pass.
+
+## 2.3.0 — BlueStacks 5 experience completion & advanced controls
+
+### Input scheduling reliability (P0)
+- Replaced the timeout-only tick with a monotonic deadline scheduler (`TickScheduler` in `rust-host/src/input.rs`): the control loop blocks until `min(next device scan, next tick deadline)` and also polls the tick after every dequeued message, so continuous keyboard or mouse traffic can no longer starve Repeated Tap, Swipe, Zoom, Macro or tap pulses.
+- Deadlines are computed from `now` forward (no catch-up burst after a stall). Repeated taps advance on the scheduled grid, so ±16 ms tick jitter never drifts the interval.
+- Added `waytouch-host bench [ms]`: deterministic 1 ms-clock benchmarks under keyboard, mouse-motion and simultaneous flood with deadline misses, p50/p95/p99 timing error, pointer high-water mark, disconnect recovery time and wall-clock throughput. Reports are also printed as `BENCH_JSON`.
+- New tests: `TickScheduler` flood/starvation/burst tests, Repeated Tap under keyboard flood, Swipe+Zoom+Macro under simultaneous flood, device disconnect during timed actions, legacy schema 1 file migration and v2-only control preservation on Android layout edits (139 Rust tests total).
+
+### In-game controls overlay (P0)
+- New `OVERLAY <revision> <json>` / `OVERLAY_GET` commands on the authenticated layout channel (versioned, bounded, validated, compare-and-swap by monotonic revision, atomic 0600 persistence). Layout JSON and WTCH/WTM3 are unchanged.
+- New Android `ControlOverlayView` draws key badges, labels, D-Pad ring/arrows, Aim region, activation and disabled state at normalised coordinates (resolution/rotation safe) as a full-screen `TYPE_APPLICATION_OVERLAY` window with `FLAG_NOT_TOUCHABLE | FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCH_MODAL | FLAG_LAYOUT_IN_SCREEN | FLAG_LAYOUT_NO_LIMITS | FLAG_FULLSCREEN`.
+- Effective overlay opacity is capped at 0.8 on Android to stay below the Android 12+ untrusted-touch blocking threshold; the overlay hides while the full-screen editor is open, when hidden from the desktop, on permission loss or low memory. It is display-only and never touches the Rust input path.
+- Desktop backend builds the overlay snapshot from the schema 2 control model and publishes it asynchronously (non-blocking) on profile load/save, Game Controls toggles, controller start/stop and Android layout merges.
+
+### Desktop UI and design system (P1)
+- Added design-system pieces: icon glyph set in `Theme`, `Toast` notifications, `ConfirmDialog` for destructive profile actions, `ActionButton` tooltips, focus rings and disabled styling.
+- Controls Editor: non-blocking **Live screen** preview (asynchronous `adb screencap` every 1.2 s with stale-frame dropping and watchdog) alongside one-shot capture; tooltips on toolbar actions; LIVE badge.
+- Controls Editor and overlay now honour `game_controls.show_overlay` / `overlay_opacity` with a real effect; footer warns when Game Controls are disabled.
+- Persian catalog regenerated: 605 finished messages, no unfinished/obsolete entries.
+
+### Game detection & profile automation (P1)
+- Profiles can store `game_package` (Free Fire: `com.dts.freefireth`). Foreground detection parses `dumpsys activity activities` (`mResumedActivity` / `topResumedActivity`) and ignores launchers/SystemUI/WayTouch.
+- Optional auto-selection (`auto_profile_detection`): polling every 4 s; unknown package, unsaved edits or a failed load keep the current profile; a running controller is stopped first (inputs released) and the switch happens after it exits, optionally resuming.
+- Profiles page gained a Game detection card (package field, Detect now, auto-select toggle); Free Fire profile ships with its package.
+
+### Compatibility
+- WTCH v2, WTM3, IPC authentication, layout JSON and profile schema 2 are unchanged; 2.2 profiles load without migration steps. Version bumped to 2.3.0 (Cargo, Cargo.lock, Android editor manifest versionCode 6).
+
+### Not implemented in 2.3.0
+- Android editor still edits Tap + D-Pad only (schema 2-only types are desktop-edited; they are shown read-only in the passive overlay).
+- Free Look, MOBA D-Pad, MOBA Skill Pad, Tilt and Gamepad mapping remain reserved schema types without engine implementations.
+- Real-device Waydroid validation was not possible in the build environment; all device-dependent checks are listed as Not Tested in `docs/DEVELOPMENT_REPORT.fa.md`.
+
+## 2.2.0 — Game Controls redesign (schema 2)
+
+### Control model (profile schema v2)
+- Added a typed `controls` array to profiles: unique id, type, normalised position/size, keyboard or mouse binding, activation mode (`hold`/`toggle`/`pulse`), visibility, enabled state, opacity and per-type `config`.
+- Added an in-memory schema 1 → 2 migration in both the Rust host and the desktop backend; `movement` and `buttons` remain as derived projections so the Android layout channel and WTCH v2 radio stay unchanged.
+- Added `game_controls` profile switches: `enabled` (master switch for mapped touches, camera keeps working), `show_overlay`, `overlay_opacity`.
+- Added multiple control schemes per profile (`schemes`, `active_scheme`); the active scheme mirrors `controls`.
+
+### Input engine
+- New Rust control engine for `tap` (hold/toggle/pulse with configurable touch duration), `repeat_tap` (interval, hard maximum rate, pulse width, toggle/hold, no overlapping pointers), `dpad` (per-control keys/radius/diagonal normalisation), `swipe` (animated one-shot or continuous), `zoom` (two-finger pinch with configurable axis/direction/spread and optional mouse-wheel interception) and `macro`/`multi_action` (timed touch sequences).
+- Added a timestamped idle tick (16 ms) so timed controls advance without input; it is a no-op when no timed control is active.
+- Device loss, control rebinding, Android layout edits and the master switch release every pointer owned by the affected control.
+- The Aim / Camera control mirrors the existing low-latency `mouse.look` engine (touch drag, relative mouse, F2 aim lock) without rewriting its hot path.
+- Reserved control types (`free_look`, `moba_dpad`, `moba_skill`, `tilt`, `gamepad_button`) parse but fail validation with an explicit "not implemented" message.
+
+### Desktop interface (BlueStacks-style workspace)
+- Replaced the single scrolling page with a persistent sidebar, top toolbar (status pills, F2 Aim banner, Start/Stop, Controls Editor), status bar and eight pages: Dashboard, Game Controls, Control Profiles, Input Devices, Mouse Settings, Android / Waydroid, Diagnostics, General Settings.
+- Added the full Controls Editor: proportional game canvas with live `adb screencap` background, toolbox drag & drop, click-to-add, select/multi-select, drag with grid snap and alignment guides, resize handle, duplicate/delete/rename, keyboard and mouse binding capture with evdev translation, grid/snap/hints toggles, zoom and pan, undo/redo (transaction-aware), live gesture preview, profile picker and per-type properties.
+- Added a real profile manager: create from blank/default/Free Fire templates, rename, duplicate, delete, import, export, backup, restore and reset; profiles are Rust-validated before writing.
+- Added persistent UI settings (`~/.config/waytouch/ui.json`) for editor preferences.
+- The Controls Editor is lazy-loaded and unloaded when closed; background ADB status polling pauses while it is open.
+- Localization catalog regenerated for the new interface: English source plus 566 finished Persian translations; RTL layout still follows the system locale.
+
+### Profiles
+- Added `profiles/free-fire.json` (Free Fire sample profile): WASD D-Pad, Space jump, R reload, C crouch, Shift sprint, F interact, 1/2 weapons, left mouse fire, right mouse camera aim.
+- `profiles/default.json` upgraded to schema 2 (same layout, typed controls).
+
+### Tests and build
+- Rust: 131 tests (new coverage for migration, v2 projection, tap pulse/toggle, repeat timing and rate cap, swipe, zoom pinch and wheel, macro, disabled controls, device loss, master switch).
+- Desktop: new `gui/test_profile_model.py` end-to-end checks against the real Rust validator (migration, control CRUD/validation, aim mirroring, undo/redo, schemes, profile manager, backup/restore, layout merge); `test_qml.py` now verifies the 8-section shell and lazy editor lifecycle; `test_backend_conflict.py` updated for the schema 2 model.
+- Version bumped to 2.2.0 (Rust host, Cargo.lock, Android editor manifest versionCode 5).
+- WTCH v2, WTM3, IPC authentication and layout JSON wire formats are unchanged.
+
 ## Unreleased
 
 ### Installation and permissions

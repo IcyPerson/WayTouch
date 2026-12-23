@@ -31,7 +31,10 @@ The supported deployment target remains Linux x86_64 + Waydroid. Compatibility w
 - [x] Mouse-stream heartbeat and bounded wire-axis values.
 - [x] Regression checks for the new onboarding and transport contracts.
 - [x] MIT license, dependency notices (NOTICE.md), security policy (SECURITY.md) and structured issue templates.
-- [x] Full Persian localization of the desktop app (250-message catalog, automatic locale detection, right-to-left layout mirroring) and a fully resource-based Android editor with enforced en/fa key parity.
+- [x] Full Persian localization of the desktop app (566-message catalog, automatic locale detection, right-to-left layout mirroring) and a fully resource-based Android editor with enforced en/fa key parity.
+- [x] Schema v2 control model (tap, repeated tap, D-Pad, aim, swipe, zoom, macro) with automatic schema 1 migration and unchanged WTCH/WTM3/layout wire formats.
+- [x] BlueStacks-style desktop workspace (8 sections) and full-screen Controls Editor (drag & drop, grid/snap, guides, resize, multi-select, undo/redo, zoom/pan, binding capture, live preview).
+- [x] Profile manager: create, rename, duplicate, delete, import, export, backup, restore, reset and multiple control schemes per profile.
 
 ## Release gates — not yet complete
 
@@ -67,8 +70,8 @@ The supported deployment target remains Linux x86_64 + Waydroid. Compatibility w
 ### 4. UX and accessibility
 
 - [ ] Replace the Canvas editor's single accessibility node with actionable semantic elements for each control.
-- [ ] Add onboarding that explains evdev capture, F1/F2 and emergency release before the first session.
-- [ ] Add profile backup, restore, duplicate, rename and reset workflows.
+- [ ] Add onboarding that explains evdev capture, F1/F2 and emergency release before the first session (the Dashboard now shows an input guide card, but there is no first-run wizard yet).
+- [x] Add profile backup, restore, duplicate, rename and reset workflows.
 - [ ] Add a guided calibration flow for screen dimensions, joystick center and camera sensitivity.
 
 **Exit criterion:** a first-time user can safely set up a profile and complete a test session without reading source code or relying on undocumented key combinations.
@@ -93,6 +96,6 @@ The supported deployment target remains Linux x86_64 + Waydroid. Compatibility w
 
 ## Current milestone
 
-The current engineering milestone closes the productization review gaps: portable profiles and device discovery, one-time input-permission setup, unified versioning, full English/Persian localization of the desktop app and Android editor, and the legal and support infrastructure (MIT license, SECURITY.md, NOTICE.md, structured issue templates). Every step keeps the existing wire protocol and profile schema compatible.
+Version 2.2 adds the Game Controls redesign (schema 2 control engine, BlueStacks-style workspace, Controls Editor, profile manager and the Free Fire sample profile) while keeping every wire format compatible. The previous milestone closed the productization review gaps: portable profiles and device discovery, one-time input-permission setup, unified versioning, full English/Persian localization of the desktop app and Android editor, and the legal and support infrastructure (MIT license, SECURITY.md, NOTICE.md, structured issue templates). Every step keeps the existing wire protocol and profile schema compatible.
 
 The milestone is not a declaration of commercial readiness. Runtime validation on Waydroid hardware, a supported device matrix, a persistent release signing key, and an installation/update strategy remain explicit release blockers; licensing and dependency notices are no longer among them.

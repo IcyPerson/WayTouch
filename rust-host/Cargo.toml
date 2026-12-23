@@ -1,6 +1,6 @@
 [package]
 name = "waytouch-host"
-version = "2.1.1"
+version = "2.4.0"
 edition = "2024"
 description = "Linux evdev host that maps keyboard and mouse input to Waydroid touch controls"
 license = "MIT"

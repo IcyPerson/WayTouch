@@ -55,9 +55,9 @@ if not lupdate.is_file():
 if lupdate is not None and lupdate.is_file():
     with tempfile.TemporaryDirectory() as tmp:
         probe = Path(tmp) / "drift.ts"
+        qml_sources = sorted(str(path) for path in (ROOT / "gui").rglob("*.qml"))
         subprocess.run(
-            [str(lupdate), str(ROOT / "gui" / "main.qml"), str(ROOT / "gui" / "waytouch.py"),
-             "-ts", str(probe)],
+            [str(lupdate), *qml_sources, str(ROOT / "gui" / "waytouch.py"), "-ts", str(probe)],
             check=True, capture_output=True,
         )
         probe_tree = ET.parse(probe)
@@ -75,7 +75,7 @@ if lupdate is not None and lupdate.is_file():
         if added:
             raise SystemExit(
                 "Translation catalogs are out of date: run "
-                "`pyside6-lupdate gui/main.qml gui/waytouch.py -ts gui/i18n/waytouch_fa.ts` "
+                "`pyside6-lupdate gui/main.qml gui/pages/*.qml gui/components/*.qml gui/waytouch.py -ts gui/i18n/waytouch_fa.ts` "
                 f"and translate the new entries: {sorted(added)[:5]}"
             )
         print(f"I18N_CATALOG_SYNC_OK extracted={len(extracted)} committed={len(committed)}")
