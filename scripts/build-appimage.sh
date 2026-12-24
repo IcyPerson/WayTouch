@@ -137,6 +137,8 @@ cp -a "$PYTHON_DIST" "$APP_LIB/waytouch.dist"
 cp -a "$ROOT/gui" "$PROJECT/gui"
 cp -a "$ROOT/profiles" "$PROJECT/profiles"
 cp -a "$ROOT/scripts" "$PROJECT/scripts"
+# Local-only test suites are hidden from the repository and never shipped.
+rm -f "$PROJECT"/gui/test_*.py "$PROJECT"/scripts/test-*.py
 cp -a "$ROOT/assets" "$PROJECT/assets"
 chmod 0755 "$PROJECT/scripts/waytouch-python"
 install -m 0644 "$ROOT/assets/waytouch.svg" "$APPDIR/waytouch.svg"
